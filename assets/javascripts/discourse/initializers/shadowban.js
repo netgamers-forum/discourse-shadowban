@@ -40,7 +40,7 @@ export default {
     withPluginApi((api) => {
       api.addTrackedPostProperties("shadowbanned");
       api.renderAfterWrapperOutlet(
-        "post-meta-data-poster-name-user-link",
+        "post-meta-data-poster-name",
         ShadowbanPostLabel
       );
 

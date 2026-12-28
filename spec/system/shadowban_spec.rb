@@ -115,7 +115,7 @@ RSpec.describe "Shadowbanning from the interface" do
   it "labels marked posts for all staff" do
     reply = Fabricate(:post, topic: post.topic, user: user)
     DiscourseShadowban::MarkedPost.mark!(reply)
-    label = ".first.username .shadowban-post-label"
+    label = ".names > .first.username ~ .shadowban-post-label"
 
     sign_in(moderator)
     visit(post.url)
@@ -133,14 +133,17 @@ RSpec.describe "Shadowbanning from the interface" do
     sign_in(moderator)
     visit(post.url)
     expect(page).to have_css("#post_1 .shadowban-post-label")
-    overflow = page.evaluate_script(<<~JS)
+    cut_off = page.evaluate_script(<<~JS)
       (() => {
         const label = document.querySelector("#post_1 .shadowban-post-label");
         const names = label.closest(".names");
-        return label.getBoundingClientRect().right - names.getBoundingClientRect().right;
+        return (
+          label.scrollWidth > label.clientWidth + 1 ||
+          label.getBoundingClientRect().right > names.getBoundingClientRect().right + 1
+        );
       })()
     JS
-    expect(overflow).to be <= 1
+    expect(cut_off).to eq(false)
   end
 
   it "is not offered to moderators by default" do
