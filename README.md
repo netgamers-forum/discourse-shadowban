@@ -32,6 +32,19 @@ Staff cannot be shadowbanned. Starting and lifting a shadowban is recorded in th
 Use "Shadowban user" in the wrench menu of one of their posts, or on their admin page (Admin → Users). Pick an
 end date and give a reason. The admin page also shows the current shadowban, and lets you lift it early.
 
+### Telling them afterwards
+
+With `shadowban_send_message` on, the user gets a private message from the system user some time after the
+shadowban ended. It says when they were shadowbanned, for how many days and why. The dialog warns staff
+that the user will read the reason.
+
+- Shadowbans started while the setting was off never send a message, because staff were told that the reason
+  is private.
+- Lifting a shadowban early counts as its end.
+- If the user was shadowbanned again, the message waits until the delay has passed for that one too.
+- Turning the setting off holds back messages that have not been sent. Those that are due go out if it is
+  turned on again.
+
 ## Settings
 
 | Setting | Effect |
@@ -39,6 +52,8 @@ end date and give a reason. The admin page also shows the current shadowban, and
 | `shadowban_enabled` | Turns the plugin on or off. While off, everything is visible and nothing is marked. |
 | `shadowban_show_to_staff` | Shows marked posts to admins and moderators. |
 | `shadowban_allow_moderators` | Lets moderators start and lift shadowbans. Otherwise only admins can. |
+| `shadowban_send_message` | Tells users about their shadowban after it ended. Off by default. |
+| `shadowban_message_delay_days` | Days between the end and the message, from 30 (default) to 60. |
 
 ## What is not hidden
 

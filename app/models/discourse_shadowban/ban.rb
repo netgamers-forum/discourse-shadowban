@@ -19,11 +19,48 @@ module ::DiscourseShadowban
 
     scope :active, -> { where(lifted_at: nil).where("shadowban_bans.ends_at > ?", Time.zone.now) }
 
+    # Waits for the user's latest shadowban, so that the message about one does not give another away
+    scope :message_due,
+          ->(ended_before) do
+            where(send_message: true, message_sent_at: nil).where(<<~SQL, ended_before:)
+              NOT EXISTS (
+                SELECT 1
+                FROM shadowban_bans latest
+                WHERE latest.user_id = shadowban_bans.user_id
+                  AND COALESCE(latest.lifted_at, latest.ends_at) > :ended_before
+              )
+            SQL
+          end
+
+    def ended_at
+      lifted_at || ends_at
+    end
+
     def lift!(by)
       update!(lifted_at: Time.zone.now, lifted_by: by)
     end
 
+    def send_message!
+      # Set first: no message is better than the same one every day
+      update_columns(message_sent_at: Time.zone.now)
+      SystemMessage.create_from_system_user(user, :shadowban_ended, message_params)
+    rescue StandardError
+      update_columns(message_sent_at: nil)
+      raise
+    end
+
     private
+
+    def message_params
+      I18n.with_locale(user.effective_locale) do
+        {
+          duration: I18n.t("shadowban.duration", count: ((ended_at - created_at) / 1.day).ceil),
+          start_date: I18n.l(created_at, format: :date_only),
+          end_date: I18n.l(ended_at, format: :date_only),
+          reason: reason.gsub(/^/, "> "),
+        }
+      end
+    end
 
     def ends_within_limits
       return if ends_at.blank?

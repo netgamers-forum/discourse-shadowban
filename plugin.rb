@@ -16,6 +16,7 @@ after_initialize do
   require_relative "app/models/discourse_shadowban/ban"
   require_relative "app/models/discourse_shadowban/marked_post"
   require_relative "app/controllers/discourse_shadowban/bans_controller"
+  require_relative "app/jobs/scheduled/send_shadowban_messages"
   require_relative "lib/discourse_shadowban/extensions"
 
   reloadable_patch do
@@ -63,6 +64,13 @@ after_initialize do
     :can_shadowban,
     include_condition: -> { DiscourseShadowban.available_to?(object) },
   ) { true }
+
+  # Not a client setting, because everybody can see those
+  add_to_serializer(
+    :current_user,
+    :shadowban_message_delay_days,
+    include_condition: -> { DiscourseShadowban.available_to?(object) },
+  ) { DiscourseShadowban.message_delay_days }
 
   add_to_serializer(:admin_detailed_user, :can_shadowban) { scope.can_shadowban?(object) }
 

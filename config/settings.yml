@@ -5,3 +5,9 @@ plugins:
     default: false
   shadowban_allow_moderators:
     default: false
+  shadowban_send_message:
+    default: false
+  shadowban_message_delay_days:
+    default: 30
+    min: 30
+    max: 60

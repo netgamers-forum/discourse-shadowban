@@ -129,6 +129,49 @@ RSpec.describe DiscourseShadowban::BansController do
     end
   end
 
+  describe "the message to the user" do
+    before { SiteSetting.shadowban_send_message = true }
+
+    def start_with(send_message)
+      post "/shadowban/#{user.id}.json",
+           params: {
+             reason: "Being rude",
+             ends_at: 3.days.from_now.iso8601,
+             send_message: send_message,
+           }
+      expect(response.status).to eq(200)
+      DiscourseShadowban::Ban.last.send_message
+    end
+
+    it "is planned if the dialog said so" do
+      sign_in(admin)
+      expect(start_with(true)).to eq(true)
+    end
+
+    it "is not planned if the dialog said that the reason is private" do
+      sign_in(admin)
+      expect(start_with(false)).to eq(false)
+    end
+
+    it "is not planned if the setting is off" do
+      SiteSetting.shadowban_send_message = false
+      sign_in(admin)
+      expect(start_with(true)).to eq(false)
+    end
+
+    it "is only announced to those who can shadowban" do
+      sign_in(admin)
+      get "/session/current.json"
+      expect(response.parsed_body["current_user"]["shadowban_message_delay_days"]).to eq(30)
+
+      [user, moderator].each do |other|
+        sign_in(other)
+        get "/session/current.json"
+        expect(response.body).not_to include("shadowban")
+      end
+    end
+  end
+
   describe "lifting a shadowban" do
     before { sign_in(admin) }
 

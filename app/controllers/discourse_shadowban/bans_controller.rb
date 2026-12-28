@@ -14,6 +14,9 @@ module ::DiscourseShadowban
           created_by: current_user,
           reason: params[:reason].to_s.strip,
           ends_at: parse_time(params[:ends_at]),
+          # Not if the dialog said that the reason stays private, even if the setting changed since
+          send_message:
+            params[:send_message] == "true" && DiscourseShadowban.message_delay_days.present?,
         )
 
       # The lock keeps two staff members from starting a shadowban at the same time

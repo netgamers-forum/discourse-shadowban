@@ -25,6 +25,10 @@ export default class ShadowbanUser extends Component {
   // Has to be built only once, because DFutureDateInput adds "custom" to it
   durations = this.buildDurations();
 
+  get messageDelay() {
+    return this.currentUser.shadowban_message_delay_days;
+  }
+
   get submitDisabled() {
     return this.saving || !this.endsAt || !this.reason.trim();
   }
@@ -57,7 +61,11 @@ export default class ShadowbanUser extends Component {
         `/shadowban/${this.args.model.userId}.json`,
         {
           type: "POST",
-          data: { ends_at: this.endsAt, reason: this.reason },
+          data: {
+            ends_at: this.endsAt,
+            reason: this.reason,
+            send_message: !!this.messageDelay,
+          },
         }
       );
       this.args.model.onSuccess?.(shadowban);
@@ -87,6 +95,21 @@ export default class ShadowbanUser extends Component {
           @onChangeInput={{fn (mut this.endsAt)}}
         />
         <label for="shadowban-reason">{{i18n "shadowban.modal.reason"}}</label>
+        <p
+          class="shadowban-reason-notice
+            {{if this.messageDelay 'alert alert-warning'}}"
+          id="shadowban-reason-notice"
+        >
+          {{#if this.messageDelay}}
+            {{i18n
+              "shadowban.modal.reason_shared"
+              count=this.messageDelay
+              username=@model.username
+            }}
+          {{else}}
+            {{i18n "shadowban.modal.reason_private"}}
+          {{/if}}
+        </p>
         <textarea
           aria-describedby="shadowban-reason-notice"
           class="shadowban-reason"
@@ -95,9 +118,6 @@ export default class ShadowbanUser extends Component {
           rows="4"
           {{on "input" (withEventValue (fn (mut this.reason)))}}
         >{{this.reason}}</textarea>
-        <p class="shadowban-reason-notice" id="shadowban-reason-notice">
-          {{i18n "shadowban.modal.reason_private"}}
-        </p>
       </:body>
       <:footer>
         <DButton

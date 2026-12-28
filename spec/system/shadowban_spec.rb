@@ -22,6 +22,7 @@ RSpec.describe "Shadowbanning from the interface" do
     visit("/admin/users/#{user.id}/#{user.username}")
     find(".start-shadowban").click
 
+    expect(page).to have_css(".shadowban-reason-notice", text: "Only staff can see")
     expect(page).to have_css(".perform-shadowban[disabled]")
     durations.expand
     expect(durations).to have_option_value("two_weeks")
@@ -42,6 +43,25 @@ RSpec.describe "Shadowbanning from the interface" do
     find(".lift-shadowban").click
     expect(page).to have_css(".start-shadowban")
     expect(active_ban).to eq(nil)
+  end
+
+  it "warns that the user will read the reason" do
+    SiteSetting.shadowban_send_message = true
+    SiteSetting.shadowban_message_delay_days = 45
+    sign_in(admin)
+    visit("/admin/users/#{user.id}/#{user.username}")
+    find(".start-shadowban").click
+
+    expect(page).to have_css(
+      ".shadowban-reason-notice.alert-warning",
+      text: "#{user.username} will read this reason: it is sent to them 45 days after",
+    )
+    durations.expand
+    durations.select_row_by_value("tomorrow")
+    find(reason_field).fill_in(with: "Being rude")
+    find(".perform-shadowban").click
+    expect(page).to have_css(".shadowban-current-reason")
+    expect(active_ban.send_message).to eq(true)
   end
 
   it "starts a shadowban from a post" do

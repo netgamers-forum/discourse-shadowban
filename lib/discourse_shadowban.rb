@@ -19,6 +19,12 @@ module ::DiscourseShadowban
     ban && { ends_at: ban.ends_at, reason: ban.reason, created_by: ban.created_by&.username }
   end
 
+  # Nil if users don't get a message
+  def self.message_delay_days
+    return if !SiteSetting.shadowban_enabled || !SiteSetting.shadowban_send_message
+    SiteSetting.shadowban_message_delay_days
+  end
+
   # Whether a post is about to be, or has been, marked as shadowbanned
   def self.marked?(post)
     return false if !SiteSetting.shadowban_enabled || post.blank?

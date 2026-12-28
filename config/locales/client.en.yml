@@ -5,17 +5,20 @@ en:
       shadowban_user: "Shadowban user"
       shadowbanned: "Shadowbanned?"
       active: "Until %{date}, by %{username}"
-      explanation: "Their new posts will only be visible to themselves. They won't be told."
+      explanation: "Their new posts will only be visible to themselves. They get no notice of it."
       lift: "Lift shadowban"
       reason: "Reason"
       started: "%{username} is now shadowbanned."
       modal:
         title: "Shadowban %{username}"
-        explanation: "What they write during the shadowban will only be visible to themselves, also after it ends. They won't be told that they are shadowbanned."
+        explanation: "What they write during the shadowban will only be visible to themselves, also after it ends. They get no notice when it starts."
         duration: "Shadowban until"
         one_month: "One month"
         reason: "Reason (required)"
         reason_private: "Only staff can see this reason."
+        reason_shared:
+          one: "%{username} will read this reason: it is sent to them %{count} day after the shadowban ends."
+          other: "%{username} will read this reason: it is sent to them %{count} days after the shadowban ends."
   admin_js:
     admin:
       logs:
