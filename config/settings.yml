@@ -1,9 +1,11 @@
 plugins:
   shadowban_enabled:
     default: false
-  shadowban_users:
-    default: ""
-    type: list
-    list_type: simple
-  shadowban_show_to_staff:
+  shadowban_allow_moderators:
     default: false
+  shadowban_send_message:
+    default: false
+  shadowban_message_delay_days:
+    default: 30
+    min: 30
+    max: 60

@@ -1,5 +1,28 @@
 en:
   site_settings:
     shadowban_enabled: "Enable shadowban"
-    shadowban_users: "Usernames subject to the shadowban. Their posts and topics are only visible to themselves."
-    shadowban_show_to_staff: "Show shadowbanned posts to staff"
+    shadowban_allow_moderators: "Let moderators shadowban users. Otherwise only admins can."
+    shadowban_send_message: "Tell users about their shadowban some time after it ended, with a private message from the system user that includes the reason. Only applies to shadowbans started while this is on."
+    shadowban_message_delay_days: "Days between the end of a shadowban and the message about it"
+  shadowban:
+    errors:
+      already_active: "This user is already shadowbanned."
+      ends_in_the_past: "must be in the future."
+      too_long: "can't be more than a month away. Suspend the user instead."
+    duration:
+      one: "%{count} day"
+      other: "%{count} days"
+  system_messages:
+    shadowban_ended:
+      title: "Shadowban Ended"
+      subject_template: "Your account was temporarily restricted"
+      text_body_template: |
+        Hello,
+
+        This is an automated message from %{site_name} to let you know that your account was shadowbanned for %{duration}, from %{start_date} to %{end_date}. The posts and topics you wrote in that period are only visible to you.
+
+        The reason given by our staff was:
+
+        %{reason}
+
+        The restriction is over, and what you have written since then is visible as usual. Please review our [community guidelines](%{base_url}/guidelines) to avoid this in the future.

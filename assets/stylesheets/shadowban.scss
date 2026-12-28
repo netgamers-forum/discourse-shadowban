@@ -1,0 +1,18 @@
+// Core cuts off what does not fit on one line here, but this has to be readable on phones
+.names > .shadowban-post-label {
+  order: -1;
+  color: red;
+  font-weight: bold;
+  overflow: visible;
+  white-space: normal;
+}
+
+// Keeps the label right after the name, before the second name, title and badges
+.names:has(> .shadowban-post-label) > .first {
+  order: -2;
+}
+
+// What does not fit next to it goes on another line, like core does on phones
+.names:has(> .shadowban-post-label) {
+  flex-wrap: wrap;
+}
