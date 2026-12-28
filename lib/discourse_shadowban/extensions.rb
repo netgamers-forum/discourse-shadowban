@@ -153,6 +153,34 @@ module ::DiscourseShadowban
     end
   end
 
+  # The "New (1)" and "Unread (1)" counters of topics and private messages. Core
+  # only uses these filters in queries where "u" is the user reading.
+  module TopicTrackingStateExtension
+    def new_filter_sql
+      "#{super}#{shadowban_hidden_topics_sql}"
+    end
+
+    def unread_filter_sql(whisperer: false)
+      "#{super}#{shadowban_hidden_topics_sql}"
+    end
+
+    private
+
+    def shadowban_hidden_topics_sql
+      return "" if !SiteSetting.shadowban_enabled
+
+      <<~SQL
+        \sAND NOT EXISTS (
+          SELECT 1
+          FROM shadowban_posts marks
+          WHERE marks.hidden_topic_id = topics.id
+            AND marks.user_id <> u.id
+            #{"AND NOT (u.admin OR u.moderator)" if SiteSetting.shadowban_show_to_staff}
+        )
+      SQL
+    end
+  end
+
   module PostExtension
     def publish_message!(channel, message, opts = {})
       return super if topic.blank? || !DiscourseShadowban.marked?(self)

@@ -33,6 +33,7 @@ after_initialize do
     # Notifications, emails and live updates
     ::PostAlerter.prepend(DiscourseShadowban::PostAlerterExtension)
     ::PostJobsEnqueuer.prepend(DiscourseShadowban::PostJobsEnqueuerExtension)
+    ::TopicTrackingState.singleton_class.prepend(DiscourseShadowban::TopicTrackingStateExtension)
     ::Post.prepend(DiscourseShadowban::PostExtension)
     ::Post.singleton_class.prepend(DiscourseShadowban::PostClassExtension)
 

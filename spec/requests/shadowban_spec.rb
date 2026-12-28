@@ -278,6 +278,16 @@ RSpec.describe "Shadowban" do
       expect(response.body).not_to include("zanzibar")
     end
 
+    it "does not count hidden topics as new" do
+      reports = ->(user) { TopicTrackingState.report(user).map(&:topic_id) }
+      expect(reports.call(viewer)).to include(topic.id)
+      expect(reports.call(viewer)).not_to include(banned_topic.id)
+      expect(reports.call(moderator)).not_to include(banned_topic.id)
+      SiteSetting.shadowban_show_to_staff = true
+      expect(reports.call(moderator)).to include(banned_topic.id)
+      expect(reports.call(viewer)).not_to include(banned_topic.id)
+    end
+
     it "hides posts and topics in digests" do
       Topic.update_all(created_at: 1.day.ago)
       ids = Topic.for_digest(viewer, 1.year.ago, include_tl0: true).pluck(:id)
