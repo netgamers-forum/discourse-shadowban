@@ -8,9 +8,6 @@ RSpec.describe "Shadowbanning from the interface" do
 
   let(:notice) { ".shadowban-user-modal .penalty-reason-visibility" }
   let(:reason_field) { ".shadowban-user-modal .shadowban-reason" }
-  let(:reasons) do
-    PageObjects::Components::SelectKit.new(".shadowban-user-modal .shadowban-reason-select")
-  end
   let(:durations) do
     PageObjects::Components::SelectKit.new(".shadowban-user-modal .future-date-input-selector")
   end
@@ -89,19 +86,14 @@ RSpec.describe "Shadowbanning from the interface" do
 
     expect(page).to have_css(
       "#{notice}.alert-warning",
-      text: "will be sent to the user, 45 days after the shadowban ends",
+      text: "will be sent to the user in a private message, 45 days after the shadowban ends",
     )
     durations.expand
     durations.select_row_by_value("tomorrow")
-    reasons.expand
-    reasons.select_row_by_value("combative")
-    expect(page).to have_no_css(reason_field)
+    find(reason_field).fill_in(with: "Being rude")
     find(".perform-shadowban").click
     expect(page).to have_css(".shadowban-info")
-    expect(active_ban).to have_attributes(
-      send_message: true,
-      reason: I18n.t("admin_js.admin.user.suspend_reasons.combative"),
-    )
+    expect(active_ban).to have_attributes(send_message: true, reason: "Being rude")
   end
 
   it "starts a shadowban from a post" do

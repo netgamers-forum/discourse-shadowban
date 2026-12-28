@@ -9,50 +9,22 @@ import withEventValue from "discourse/helpers/with-event-value";
 import { ajax } from "discourse/lib/ajax";
 import { extractError } from "discourse/lib/ajax-error";
 import { extendedDefaultTimeShortcuts } from "discourse/lib/time-shortcut";
-import ComboBox from "discourse/select-kit/components/combo-box";
 import DButton from "discourse/ui-kit/d-button";
 import DFutureDateInput from "discourse/ui-kit/d-future-date-input";
 import DModal from "discourse/ui-kit/d-modal";
 import I18n, { i18n } from "discourse-i18n";
-
-const CUSTOM = "custom";
-
-// The same list as when suspending or silencing somebody
-const REASONS = [
-  "not_listening_to_staff",
-  "consuming_staff_time",
-  "combative",
-  "in_wrong_place",
-  "no_constructive_purpose",
-  CUSTOM,
-];
 
 // Looks like the dialog to suspend a user. Model: user (an AdminUser) and onSuccess
 export default class ShadowbanUser extends Component {
   @service currentUser;
 
   @tracked endsAt;
-  @tracked selectedReason = CUSTOM;
-  @tracked customReason = "";
+  @tracked reason = "";
   @tracked saving = false;
   @tracked flash;
 
   // Has to be built only once, because DFutureDateInput adds "custom" to it
   durations = this.buildDurations();
-  reasons = REASONS.map((id) => ({
-    id,
-    name: i18n(`admin.user.suspend_reasons.${id}`),
-  }));
-
-  get isCustomReason() {
-    return this.selectedReason === CUSTOM;
-  }
-
-  get reason() {
-    return this.isCustomReason
-      ? this.customReason.trim()
-      : i18n(`admin.user.suspend_reasons.${this.selectedReason}`);
-  }
 
   get messageDelay() {
     return this.currentUser.shadowban_message_delay_days;
@@ -68,7 +40,7 @@ export default class ShadowbanUser extends Component {
   }
 
   get submitDisabled() {
-    return this.saving || !this.endsAt || !this.reason;
+    return this.saving || !this.endsAt || !this.reason.trim();
   }
 
   buildDurations() {
@@ -147,28 +119,18 @@ export default class ShadowbanUser extends Component {
             {{trustHTML (i18n "shadowban.modal.reason_private")}}
           {{/if}}
         </div>
-        <div class="penalty-reason-controls">
-          <label id="shadowban-reason-title">
+        <div class="penalty-message-controls">
+          <label for="shadowban-reason">
             {{i18n "shadowban.modal.reason"}}
           </label>
-          <ComboBox
-            class="shadowban-reason-select"
-            @content={{this.reasons}}
-            @onChange={{fn (mut this.selectedReason)}}
-            @value={{this.selectedReason}}
-          />
+          <textarea
+            aria-describedby="shadowban-reason-notice"
+            class="shadowban-reason"
+            id="shadowban-reason"
+            maxlength="1000"
+            {{on "input" (withEventValue (fn (mut this.reason)))}}
+          >{{this.reason}}</textarea>
         </div>
-        {{#if this.isCustomReason}}
-          <div class="penalty-message-controls">
-            <textarea
-              aria-describedby="shadowban-reason-notice"
-              aria-labelledby="shadowban-reason-title"
-              class="shadowban-reason"
-              maxlength="1000"
-              {{on "input" (withEventValue (fn (mut this.customReason)))}}
-            >{{this.customReason}}</textarea>
-          </div>
-        {{/if}}
         <p>{{i18n "shadowban.modal.explanation"}}</p>
         <div class="penalty-history">{{trustHTML this.history}}</div>
       </:body>

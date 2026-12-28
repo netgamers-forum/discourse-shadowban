@@ -17,8 +17,8 @@ en:
         reason: "Shadowban Reason"
         reason_private: "Why are you shadowbanning? This text <b>will only be visible to staff</b>."
         reason_shared:
-          one: "Why are you shadowbanning? This text <b>will be sent to the user</b>, %{count} day after the shadowban ends."
-          other: "Why are you shadowbanning? This text <b>will be sent to the user</b>, %{count} days after the shadowban ends."
+          one: "Why are you shadowbanning? This text <b>will be sent to the user</b> in a private message, %{count} day after the shadowban ends."
+          other: "Why are you shadowbanning? This text <b>will be sent to the user</b> in a private message, %{count} days after the shadowban ends."
         explanation: "What the user writes during the shadowban stays hidden after it ends. They get no notice when it starts."
         history:
           one: "They have been <b>shadowbanned %{count} time</b>."
