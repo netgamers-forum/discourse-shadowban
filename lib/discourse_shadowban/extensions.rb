@@ -5,14 +5,14 @@ module ::DiscourseShadowban
     private
 
     def filter_post_types(posts)
-      DiscourseShadowban.filter(super, "posts.user_id", @user)
+      DiscourseShadowban.filter_posts_in(@topic, super, @user)
     end
   end
 
   module TopicQueryExtension
     # Also used without going through create_list, e.g. for category topics
     def default_results(options = {})
-      DiscourseShadowban.filter(super, "topics.user_id", @user)
+      DiscourseShadowban.filter_topics(super, @user)
     end
   end
 
@@ -21,26 +21,25 @@ module ::DiscourseShadowban
   module TreeLoaderExtension
     def apply_visibility(scope, **options)
       table = options.fetch(:posts_table, "posts")
-      DiscourseShadowban.filter(super, "#{table}.user_id", guardian.user)
+      DiscourseShadowban.filter_posts_in(topic, super, guardian.user, table: table)
     end
 
     def load_posts_for_tree(scope)
-      DiscourseShadowban.filter(super, "posts.user_id", guardian.user)
+      DiscourseShadowban.filter_posts_in(topic, super, guardian.user)
     end
 
     def direct_reply_counts(post_numbers)
-      counts = super
-      ids = DiscourseShadowban.hidden_ids(guardian.user)
-      return counts if ids.empty? || counts.empty?
+      return super if post_numbers.empty? || DiscourseShadowban.sees_everything?(guardian.user)
 
-      hidden =
+      scope =
         Post
           .with_deleted
-          .where(topic_id: topic.id, reply_to_post_number: counts.keys, user_id: ids)
+          .where(topic_id: topic.id, reply_to_post_number: post_numbers)
           .where(post_type: visible_post_types)
-          .group(:reply_to_post_number)
-          .count
-      counts.to_h { |number, count| [number, count - hidden.fetch(number, 0)] }
+      DiscourseShadowban
+        .filter_posts_in(topic, scope, guardian.user)
+        .group(:reply_to_post_number)
+        .count
     end
   end
 
@@ -48,30 +47,22 @@ module ::DiscourseShadowban
   # because reviewing flags and deleting posts depend on these checks.
   module GuardianExtension
     def can_see_post?(post)
-      super && (is_staff? || !DiscourseShadowban.hidden_from?(post.user, user))
+      super && (is_staff? || !DiscourseShadowban.hidden_from?(post, user))
     end
 
-    # A topic by a banned user stays reachable if other people took part in it
     def can_see_topic?(topic, hide_deleted = true)
       return false unless super
-      return true if is_staff? || !DiscourseShadowban.hidden_from?(topic.user, user)
-
-      DiscourseShadowban
-        .filter(Post.where(topic_id: topic.id), "posts.user_id", user)
-        .where(post_type: Post.types[:regular])
-        .exists?
+      is_staff? || is_my_own?(topic) || !DiscourseShadowban.hidden_topic?(topic)
     end
   end
 
   module GuardianScopeExtension
     def filter_visible_posts(scope, **)
-      posts = super
-      is_staff? ? posts : DiscourseShadowban.filter(posts, "posts.user_id", user)
+      is_staff? ? super : DiscourseShadowban.filter_posts(super, user)
     end
 
     def filter_visible_posts_without_topic_check(scope)
-      posts = super
-      is_staff? ? posts : DiscourseShadowban.filter(posts, "posts.user_id", user)
+      is_staff? ? super : DiscourseShadowban.filter_posts(super, user)
     end
   end
 
@@ -79,53 +70,50 @@ module ::DiscourseShadowban
     private
 
     def posts_query(...)
-      DiscourseShadowban.filter(super, "posts.user_id", @guardian.user)
+      DiscourseShadowban.filter_posts(super, @guardian.user)
     end
   end
 
   module PostsControllerExtension
     # /posts.json and /posts.rss
     def latest
-      DiscourseShadowban.filter(Post.all, "posts.user_id", current_user).scoping { super }
+      DiscourseShadowban.filter_posts(Post.all, current_user).scoping { super }
     end
   end
 
   module UserSummaryExtension
     def topics
-      shadowban_filter(super)
+      DiscourseShadowban.filter_topics(super, @guardian&.user)
     end
 
     def replies
-      shadowban_filter(super)
+      DiscourseShadowban.filter_posts(super, @guardian&.user)
     end
 
     def links
-      shadowban_filter(super)
-    end
-
-    private
-
-    def shadowban_filter(relation)
-      DiscourseShadowban.hidden_from?(@user, @guardian&.user) ? relation.none : relation
+      DiscourseShadowban.filter_posts(super, @guardian&.user)
     end
   end
 
   module UserActionExtension
     def apply_common_filters(builder, user_id, guardian, ignore_private_messages = false)
       super
-      ids = DiscourseShadowban.hidden_ids(guardian.user)
-      if ids.present?
-        builder.where(
-          "COALESCE(p.user_id, t.user_id) IS NULL OR COALESCE(p.user_id, t.user_id) NOT IN (:shadowbanned_ids)",
-          shadowbanned_ids: ids,
+      return if DiscourseShadowban.sees_everything?(guardian.user)
+
+      builder.where(<<~SQL, shadowban_viewer_id: guardian.user&.id || 0)
+        NOT EXISTS (
+          SELECT 1
+          FROM shadowban_posts marks
+          WHERE marks.user_id <> :shadowban_viewer_id
+            AND (marks.post_id = COALESCE(p.id, p2.id) OR marks.hidden_topic_id = t.id)
         )
-      end
+      SQL
     end
   end
 
   module PostAlerterExtension
     def create_notification(user, type, post, opts = {})
-      super if !DiscourseShadowban.hidden_from?(post&.user, user)
+      super if !DiscourseShadowban.hidden_from?(post, user)
     end
   end
 
@@ -135,17 +123,21 @@ module ::DiscourseShadowban
     # Updates the new/unread counters of open browsers and sends the post to
     # users in mailing list mode
     def after_post_create
-      super if !DiscourseShadowban.banned?(@post.user)
+      super if !shadowbanned?
     end
 
     def after_topic_create
-      super if !DiscourseShadowban.banned?(@post.user)
+      super if !shadowbanned?
+    end
+
+    def shadowbanned?
+      DiscourseShadowban.marked?(@post) || DiscourseShadowban.hidden_topic?(@topic)
     end
   end
 
   module PostExtension
     def publish_message!(channel, message, opts = {})
-      return super if topic.blank? || !DiscourseShadowban.banned?(user)
+      return super if topic.blank? || !DiscourseShadowban.marked?(self)
 
       user_ids = [user_id]
       user_ids |= User.human_users.staff.pluck(:id) if SiteSetting.shadowban_show_to_staff
@@ -168,23 +160,26 @@ module ::DiscourseShadowban
 
   module PostClassExtension
     def for_mailing_list(user, since)
-      DiscourseShadowban.filter(super, "posts.user_id", user)
+      DiscourseShadowban.filter_posts(super, user)
     end
   end
 
   module TopicClassExtension
     def for_digest(user, since, opts = nil)
-      DiscourseShadowban.filter(super, "topics.user_id", user)
+      DiscourseShadowban.filter_topics(super, user)
     end
 
     def similar_to(title, raw, user = nil)
-      ids = DiscourseShadowban.hidden_ids(user)
-      ids.empty? ? super : super.to_a.reject { |topic| ids.include?(topic.user_id) }
+      return super if DiscourseShadowban.sees_everything?(user)
+      topics = super.to_a
+      marks = DiscourseShadowban.marks_hidden_from(user)
+      hidden = marks.where(hidden_topic_id: topics.map(&:id)).pluck(:hidden_topic_id)
+      topics.reject { |topic| hidden.include?(topic.id) }
     end
 
     # Shown on the 404 page, which is cached for everybody
     def recent(max = 10)
-      DiscourseShadowban.filter(super, "topics.user_id", nil)
+      DiscourseShadowban.filter_topics(super, nil)
     end
 
     # These two feed reset_highest and reset_all_highest!, which recount topics
@@ -200,14 +195,14 @@ module ::DiscourseShadowban
     private
 
     def shadowban_uncounted_sql
-      ids = DiscourseShadowban.banned_ids
-      return "" if ids.empty?
+      return "" if !SiteSetting.shadowban_enabled
 
       <<~SQL
         \sAND (
-          posts.user_id IS NULL OR
-          posts.user_id NOT IN (#{ids.map(&:to_i).join(",")}) OR
-          posts.user_id = (SELECT t.user_id FROM topics t WHERE t.id = posts.topic_id)
+          posts.id NOT IN (SELECT post_id FROM shadowban_posts) OR
+          posts.topic_id IN (
+            SELECT hidden_topic_id FROM shadowban_posts WHERE hidden_topic_id IS NOT NULL
+          )
         )
       SQL
     end
@@ -217,11 +212,19 @@ module ::DiscourseShadowban
     # Picking the post number is what raises the topic's post count and marks it
     # as unread. Core skips that for the post types used here.
     def before_create_tasks(post)
-      if post.post_number.nil? && DiscourseShadowban.uncounted?(post)
+      if post.post_number.nil? && shadowban_uncounted?(post)
         type = SiteSetting.shadowban_show_to_staff ? :whisper : :small_action
         post.post_number = Topic.next_post_number(post.topic_id, post_type: Post.types[type])
       end
       super
+    end
+
+    private
+
+    # Without a post number yet, the only sign of a first post is an empty topic
+    def shadowban_uncounted?(post)
+      DiscourseShadowban.marked?(post) && !DiscourseShadowban.hidden_topic?(post.topic) &&
+        Post.with_deleted.exists?(topic_id: post.topic_id)
     end
   end
 
@@ -233,7 +236,7 @@ module ::DiscourseShadowban
     end
 
     def update_user_counts
-      super if !DiscourseShadowban.banned?(@post.user)
+      super if !DiscourseShadowban.marked?(@post)
     end
   end
 end

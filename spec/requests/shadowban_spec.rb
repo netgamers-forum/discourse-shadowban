@@ -26,10 +26,20 @@ RSpec.describe "Shadowban" do
     Fabricate(:post, topic: banned_topic, user: banned, raw: "zanzibar secret opening post")
   end
 
+  fab!(:ban) do
+    DiscourseShadowban::Ban.create!(
+      user: banned,
+      created_by: moderator,
+      reason: "Being rude",
+      ends_at: 7.days.from_now,
+    )
+  end
+
   before do
     SiteSetting.shadowban_enabled = true
-    SiteSetting.shadowban_users = "badguy"
     SiteSetting.shadowban_show_to_staff = false
+    [hidden_reply, banned_op].each { |post| DiscourseShadowban::MarkedPost.mark!(post) }
+    Topic.reset_highest(topic.id)
   end
 
   def stream_ids(path = "/t/#{topic.slug}/#{topic.id}.json")
@@ -52,23 +62,71 @@ RSpec.describe "Shadowban" do
       expect(latest_ids).to include(banned_topic.id)
     end
 
-    it "does nothing with an empty list" do
-      SiteSetting.shadowban_users = ""
+    it "does not mark posts while the plugin is disabled" do
+      SiteSetting.shadowban_enabled = false
+      post = PostCreator.create!(banned, topic_id: topic.id, raw: "Written while it was disabled")
+      SiteSetting.shadowban_enabled = true
       sign_in(viewer)
-      expect(stream_ids).to include(hidden_reply.id)
-      expect(latest_ids).to include(banned_topic.id)
+      expect(stream_ids).to include(post.id)
+    end
+  end
+
+  describe "what is marked" do
+    def write(raw = "This is one more reply")
+      PostCreator.create!(banned, topic_id: topic.id, raw: raw)
     end
 
-    it "matches usernames regardless of case" do
-      SiteSetting.shadowban_users = "BadGuy"
-      sign_in(viewer)
-      expect(stream_ids).not_to include(hidden_reply.id)
+    before { sign_in(viewer) }
+
+    it "only marks posts written during the shadowban" do
+      ban.update!(lifted_at: Time.zone.now)
+      before = write("Written before the shadowban")
+      ban.update!(lifted_at: nil)
+      during = write("Written during the shadowban")
+      freeze_time(8.days.from_now)
+      after = write("Written after it has ended")
+
+      ids = stream_ids
+      expect(ids).to include(before.id, after.id)
+      expect(ids).not_to include(during.id)
+      expect(DiscourseShadowban::MarkedPost.pluck(:post_id)).to contain_exactly(
+        hidden_reply.id,
+        banned_op.id,
+        during.id,
+      )
     end
 
-    it "supports several users" do
-      SiteSetting.shadowban_users = "someoneelse|badguy"
-      sign_in(viewer)
-      expect(stream_ids).not_to include(hidden_reply.id)
+    it "keeps topics from before the shadowban, but hides new replies in them" do
+      ban.update!(lifted_at: Time.zone.now)
+      old_topic = Fabricate(:topic, user: banned)
+      old_op = Fabricate(:post, topic: old_topic, user: banned)
+      ban.update!(lifted_at: nil)
+      reply =
+        PostCreator.create!(banned, topic_id: old_topic.id, raw: "Written during the shadowban")
+      expect(latest_ids).to include(old_topic.id)
+      expect(stream_ids("/t/#{old_topic.id}.json")).to eq([old_op.id])
+      expect(old_topic.reload.posts_count).to eq(1)
+      expect(DiscourseShadowban).to be_marked(reply)
+    end
+
+    it "hides a whole topic started during the shadowban" do
+      post =
+        PostCreator.create!(banned, title: "A brand new topic to look at", raw: "Some text here")
+      expect(latest_ids).not_to include(post.topic_id)
+      sign_in(banned)
+      expect(latest_ids).to include(post.topic_id)
+    end
+
+    it "does not mark posts by others" do
+      post = PostCreator.create!(author, topic_id: topic.id, raw: "Somebody else writes this")
+      expect(DiscourseShadowban).not_to be_marked(post)
+    end
+
+    it "forgets the shadowbans of deleted users" do
+      Post.where(user: banned).destroy_all
+      Topic.where(user: banned).destroy_all
+      UserDestroyer.new(Discourse.system_user).destroy(banned)
+      expect(DiscourseShadowban::Ban.exists?(user_id: banned.id)).to eq(false)
     end
   end
 
@@ -139,10 +197,9 @@ RSpec.describe "Shadowban" do
     it "hides posts in the nested view" do
       SiteSetting.nested_replies_enabled = true
       child =
-        Fabricate(
-          :post,
-          topic: topic,
-          user: banned,
+        PostCreator.create!(
+          banned,
+          topic_id: topic.id,
           raw: "zanzibar nested child",
           reply_to_post_number: visible_reply.post_number,
         )
@@ -258,15 +315,6 @@ RSpec.describe "Shadowban" do
       expect(latest_ids).to contain_exactly(topic.id)
     end
 
-    it "keeps a banned user's topic reachable when others replied, without their posts" do
-      reply = Fabricate(:post, topic: banned_topic, user: author)
-      expect(stream_ids("/t/#{banned_topic.id}.json")).to eq([reply.id])
-      expect(latest_ids).not_to include(banned_topic.id)
-      get "/t/#{banned_topic.slug}/#{banned_topic.id}"
-      expect(response.status).to eq(200)
-      expect(response.body).not_to include("zanzibar secret")
-    end
-
     it "never features banned topics on the categories page" do
       SiteSetting.shadowban_show_to_staff = true
       category = Fabricate(:category)
@@ -330,10 +378,6 @@ RSpec.describe "Shadowban" do
       expect(topic.reload.slice(*before.keys)).to eq(before)
       Topic.reset_all_highest!
       expect(topic.reload.slice(*before.keys)).to eq(before)
-
-      SiteSetting.shadowban_users = ""
-      Topic.reset_all_highest!
-      expect(topic.reload.posts_count).to eq(before["posts_count"] + 2)
     end
 
     it "gives the next post a new number" do
@@ -368,13 +412,6 @@ RSpec.describe "Shadowban" do
       expect(own.posts_count).to eq(2)
       expect(own.highest_post_number).to eq(2)
       expect(own.last_posted_at).to be_present
-    end
-
-    it "follows a change of username" do
-      UsernameChanger.change(banned, "Innocent", banned)
-      expect(SiteSetting.shadowban_users).to eq("Innocent")
-      sign_in(viewer)
-      expect(stream_ids).not_to include(hidden_reply.id)
     end
 
     it "lets a banned user open a topic they created" do
