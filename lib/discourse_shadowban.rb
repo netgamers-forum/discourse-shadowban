@@ -53,12 +53,30 @@ module ::DiscourseShadowban
     )
   end
 
-  # For the posts of a topic somebody is reading
-  def self.filter_posts_in(topic, scope, viewer, table: "posts")
+  # For the posts of a topic somebody is reading. Opening a hidden topic also shows
+  # its author's posts. `reveal` is the number of a marked post to show anyway.
+  def self.filter_posts_in(topic, scope, viewer, table: "posts", reveal: nil)
     return scope if sees_everything?(viewer)
     marks = marks_hidden_from(viewer)
     marks = marks.where.not(user_id: topic.user_id) if topic.user_id && hidden_topic?(topic)
-    scope.where("#{table}.id NOT IN (?)", marks.select(:post_id))
+    scope.where(
+      "#{table}.id NOT IN (:marked) OR #{table}.post_number = :reveal",
+      marked: marks.select(:post_id),
+      reveal: reveal || 0,
+    )
+  end
+
+  # The number of the post a link points to, or nil if the link may come from
+  # Discourse itself. Topic lists link to the post after the last one read, which
+  # can be a marked post if there are newer posts after it.
+  def self.linked_post_number(topic, post_number, viewer)
+    return if post_number.to_i <= 1
+    if viewer && post_number < topic.highest_post_number
+      last_read =
+        TopicUser.where(topic_id: topic.id, user_id: viewer.id).pick(:last_read_post_number)
+      return if last_read == post_number - 1
+    end
+    post_number
   end
 
   def self.filter_topics(scope, viewer)

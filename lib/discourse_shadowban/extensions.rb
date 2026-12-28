@@ -5,7 +5,12 @@ module ::DiscourseShadowban
     private
 
     def filter_post_types(posts)
-      DiscourseShadowban.filter_posts_in(@topic, super, @user)
+      DiscourseShadowban.filter_posts_in(@topic, super, @user, reveal: shadowban_linked_post)
+    end
+
+    def shadowban_linked_post
+      return @shadowban_linked_post if defined?(@shadowban_linked_post)
+      @shadowban_linked_post = DiscourseShadowban.linked_post_number(@topic, @post_number, @user)
     end
   end
 
@@ -19,13 +24,21 @@ module ::DiscourseShadowban
   # The nested view doesn't use TopicView to load posts. Its queries either go
   # through apply_visibility, or are raw SQL finding ids for load_posts_for_tree.
   module TreeLoaderExtension
+    attr_accessor :shadowban_linked_post
+
     def apply_visibility(scope, **options)
       table = options.fetch(:posts_table, "posts")
-      DiscourseShadowban.filter_posts_in(topic, super, guardian.user, table: table)
+      DiscourseShadowban.filter_posts_in(
+        topic,
+        super,
+        guardian.user,
+        table: table,
+        reveal: shadowban_linked_post,
+      )
     end
 
     def load_posts_for_tree(scope)
-      DiscourseShadowban.filter_posts_in(topic, super, guardian.user)
+      DiscourseShadowban.filter_posts_in(topic, super, guardian.user, reveal: shadowban_linked_post)
     end
 
     def direct_reply_counts(post_numbers)
@@ -43,16 +56,17 @@ module ::DiscourseShadowban
     end
   end
 
-  # Staff keep access through direct links whatever shadowban_show_to_staff says,
-  # because reviewing flags and deleting posts depend on these checks.
-  module GuardianExtension
-    def can_see_post?(post)
-      super && (is_staff? || !DiscourseShadowban.hidden_from?(post, user))
-    end
+  module ShowContextExtension
+    private
 
-    def can_see_topic?(topic, hide_deleted = true)
-      return false unless super
-      is_staff? || is_my_own?(topic) || !DiscourseShadowban.hidden_topic?(topic)
+    def fetch_target_post(params:, topic_view:, loader:)
+      loader.shadowban_linked_post =
+        DiscourseShadowban.linked_post_number(
+          topic_view.topic,
+          params.target_post_number,
+          loader.guardian.user,
+        )
+      super(params: params, topic_view: topic_view, loader: loader)
     end
   end
 
@@ -77,6 +91,10 @@ module ::DiscourseShadowban
   module PostsControllerExtension
     # /posts.json and /posts.rss
     def latest
+      DiscourseShadowban.filter_posts(Post.all, current_user).scoping { super }
+    end
+
+    def user_posts_feed
       DiscourseShadowban.filter_posts(Post.all, current_user).scoping { super }
     end
   end

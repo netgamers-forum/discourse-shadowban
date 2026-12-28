@@ -169,24 +169,6 @@ RSpec.describe "Shadowban" do
       expect(response.parsed_body["post_stream"]["posts"].map { |p| p["id"] }).to eq([op.id])
     end
 
-    it "404s the topic itself" do
-      get "/t/#{banned_topic.slug}/#{banned_topic.id}.json"
-      expect(response.status).to eq(404)
-      get "/t/#{banned_topic.slug}/#{banned_topic.id}"
-      expect(response.status).to eq(404)
-    end
-
-    it "hides single posts" do
-      get "/posts/#{hidden_reply.id}.json"
-      expect(response.status).to be_in([403, 404])
-      get "/posts/by_number/#{topic.id}/#{hidden_reply.post_number}.json"
-      expect(response.status).to be_in([403, 404])
-      get "/raw/#{topic.id}/#{hidden_reply.post_number}"
-      expect(response.body).not_to include("zanzibar")
-      get "/raw/#{topic.id}"
-      expect(response.body).not_to include("zanzibar")
-    end
-
     it "hides replies to a post" do
       PostReply.find_or_create_by!(post_id: op.id, reply_post_id: hidden_reply.id)
       get "/posts/#{op.id}/replies.json"
@@ -216,8 +198,6 @@ RSpec.describe "Shadowban" do
           params: {
             sort: "top",
           }
-      expect(response.body).not_to include("zanzibar")
-      get "/n/#{topic.slug}/#{topic.id}/context/#{child.post_number}.json", params: { sort: "top" }
       expect(response.body).not_to include("zanzibar")
     end
 
@@ -322,6 +302,77 @@ RSpec.describe "Shadowban" do
       topic.update_columns(category_id: category.id)
       CategoryFeaturedTopic.feature_topics_for(category)
       expect(CategoryFeaturedTopic.where(category: category).pluck(:topic_id)).to eq([topic.id])
+    end
+  end
+
+  describe "direct links" do
+    before { sign_in(viewer) }
+
+    def shadowbanned_reply(raw, reply_to: nil)
+      PostCreator.create!(banned, topic_id: topic.id, raw: raw, reply_to_post_number: reply_to)
+    end
+
+    it "shows a topic with all of its author's posts" do
+      second = PostCreator.create!(banned, topic_id: banned_topic.id, raw: "More from the author")
+      expect(stream_ids("/t/#{banned_topic.id}.json")).to eq([banned_op.id, second.id])
+      get "/t/#{banned_topic.slug}/#{banned_topic.id}"
+      expect(response.body).to include("zanzibar secret opening post")
+      sign_out
+      expect(stream_ids("/t/#{banned_topic.id}.json")).to eq([banned_op.id, second.id])
+    end
+
+    it "shows the linked reply, and only that one" do
+      other = shadowbanned_reply("zanzibar second secret reply")
+      expect(stream_ids).not_to include(hidden_reply.id, other.id)
+      expect(stream_ids("/t/#{topic.id}/#{hidden_reply.post_number}.json")).to contain_exactly(
+        op.id,
+        visible_reply.id,
+        hidden_reply.id,
+      )
+      sign_out
+      get "/t/#{topic.slug}/#{topic.id}/#{other.post_number}"
+      expect(response.body).to include("zanzibar second secret reply")
+      expect(response.body).not_to include("zanzibar secret reply content")
+    end
+
+    it "shows single posts" do
+      %W[
+        /posts/#{hidden_reply.id}.json
+        /posts/by_number/#{topic.id}/#{hidden_reply.post_number}.json
+        /raw/#{topic.id}/#{hidden_reply.post_number}
+      ].each do |path|
+        get path
+        expect(response.status).to eq(200)
+        expect(response.body).to include("zanzibar secret reply")
+      end
+    end
+
+    it "does not reveal a reply when a topic list resumes at it" do
+      Fabricate(:post, topic: topic, user: author, raw: "A newer visible post here")
+      read = visible_reply.post_number
+      TopicUser.change(viewer.id, topic.id, last_read_post_number: read)
+      path = "/t/#{topic.id}/#{hidden_reply.post_number}.json"
+      expect(hidden_reply.post_number).to eq(read + 1)
+      expect(stream_ids(path)).not_to include(hidden_reply.id)
+
+      TopicUser.change(viewer.id, topic.id, last_read_post_number: read + 2)
+      expect(stream_ids(path)).to include(hidden_reply.id)
+    end
+
+    it "shows the linked reply when everything visible was read" do
+      TopicUser.change(viewer.id, topic.id, last_read_post_number: visible_reply.post_number)
+      expect(stream_ids("/t/#{topic.id}/#{hidden_reply.post_number}.json")).to include(
+        hidden_reply.id,
+      )
+    end
+
+    it "shows the linked reply in the nested view" do
+      SiteSetting.nested_replies_enabled = true
+      child = shadowbanned_reply("zanzibar nested child", reply_to: visible_reply.post_number)
+      get "/n/#{topic.slug}/#{topic.id}/context/#{child.post_number}.json", params: { sort: "top" }
+      expect(response.status).to eq(200)
+      expect(response.body).to include("zanzibar nested child")
+      expect(response.body).not_to include("zanzibar secret reply content")
     end
   end
 

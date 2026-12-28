@@ -14,7 +14,12 @@ They are left out of topics (flat and nested view), topic lists, search, similar
 feeds and digests. They don't send notifications or mailing list emails, bump topics, or change unread and
 reply counts.
 
-Staff can always open a marked post through a direct link, so that they can moderate it.
+Direct links still work, so that a link shared by the shadowbanned user does not give the shadowban away:
+
+- A marked topic opens normally, with all of its author's posts.
+- A link to a marked reply shows that reply in its topic, but no other marked replies.
+- The exception is a link to the first reply somebody has not read yet, when newer visible replies follow
+  it. It cannot be told apart from Discourse resuming where they left off, so the marked reply stays hidden.
 
 ## Settings
 

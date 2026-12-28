@@ -20,7 +20,7 @@ after_initialize do
     ::TopicView.prepend(DiscourseShadowban::TopicViewExtension)
     ::TopicQuery.prepend(DiscourseShadowban::TopicQueryExtension)
     ::NestedReplies::TreeLoader.prepend(DiscourseShadowban::TreeLoaderExtension)
-    ::Guardian.prepend(DiscourseShadowban::GuardianExtension)
+    ::NestedTopic::ShowContext.prepend(DiscourseShadowban::ShowContextExtension)
     # Only in 2027.1 and later
     if ::Guardian.method_defined?(:filter_visible_posts)
       ::Guardian.prepend(DiscourseShadowban::GuardianScopeExtension)
