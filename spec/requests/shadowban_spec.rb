@@ -315,6 +315,85 @@ RSpec.describe "Shadowban" do
     end
   end
 
+  describe "private messages" do
+    before { Jobs.run_immediately! }
+
+    def message(from, raw: "zanzibar private message text", **to)
+      PostCreator.create!(
+        from,
+        title: "A private message about something",
+        raw: raw,
+        archetype: Archetype.private_message,
+        **to,
+      )
+    end
+
+    def inbox_ids(user)
+      sign_in(user)
+      get "/topics/private-messages/#{user.username}.json"
+      expect(response.status).to eq(200)
+      response.parsed_body["topic_list"]["topics"].map { |t| t["id"] }
+    end
+
+    it "hides messages to other users" do
+      post = nil
+      expect { post = message(banned, target_usernames: viewer.username) }.not_to change {
+        viewer.notifications.count
+      }
+      expect(inbox_ids(viewer)).not_to include(post.topic_id)
+      expect(PrivateMessageTopicTrackingState.report(viewer).map(&:topic_id)).to be_blank
+
+      sign_in(banned)
+      get "/topics/private-messages-sent/#{banned.username}.json"
+      expect(response.parsed_body["topic_list"]["topics"].map { |t| t["id"] }).to eq(
+        [post.topic_id],
+      )
+    end
+
+    it "opens hidden messages through a direct link, for their recipients only" do
+      post = message(banned, target_usernames: viewer.username)
+      sign_in(viewer)
+      expect(stream_ids("/t/#{post.topic_id}.json")).to eq([post.id])
+      sign_in(author)
+      get "/t/#{post.topic_id}.json"
+      expect(response.status).to eq(404)
+    end
+
+    it "hides replies in messages with other users" do
+      first = message(author, raw: "Hello, how are you today?", target_usernames: banned.username)
+      reply = nil
+      expect do
+        reply = PostCreator.create!(banned, topic_id: first.topic_id, raw: "A rude private answer")
+      end.not_to change { author.notifications.count }
+      sign_in(author)
+      expect(stream_ids("/t/#{first.topic_id}.json")).to eq([first.id])
+      sign_in(banned)
+      expect(stream_ids("/t/#{first.topic_id}.json")).to eq([first.id, reply.id])
+    end
+
+    it "delivers messages to staff" do
+      post = nil
+      expect { post = message(banned, target_usernames: moderator.username) }.to change {
+        moderator.notifications.count
+      }
+      expect(inbox_ids(moderator)).to include(post.topic_id)
+      expect(stream_ids("/t/#{post.topic_id}.json")).to eq([post.id])
+    end
+
+    it "delivers messages to staff groups" do
+      Group.refresh_automatic_groups!
+      Group[:moderators].update!(messageable_level: Group::ALIAS_LEVELS[:everyone])
+      post = message(banned, target_group_names: "moderators")
+      expect(DiscourseShadowban).not_to be_marked(post)
+    end
+
+    it "hides messages to staff and other users together" do
+      post = message(banned, target_usernames: "#{moderator.username},#{viewer.username}")
+      expect(DiscourseShadowban).to be_marked(post)
+      expect(inbox_ids(viewer)).not_to include(post.topic_id)
+    end
+  end
+
   describe "direct links" do
     before { sign_in(viewer) }
 

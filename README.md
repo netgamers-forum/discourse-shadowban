@@ -21,6 +21,9 @@ Direct links still work, so that a link shared by the shadowbanned user does not
 - The exception is a link to the first reply somebody has not read yet, when newer visible replies follow
   it. It cannot be told apart from Discourse resuming where they left off, so the marked reply stays hidden.
 
+Private messages are marked too, unless everybody else in them is staff. This way a shadowbanned user can
+still reach staff.
+
 ## Settings
 
 | Setting | Effect |

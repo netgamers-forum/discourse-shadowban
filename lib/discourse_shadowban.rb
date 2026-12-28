@@ -14,7 +14,21 @@ module ::DiscourseShadowban
   end
 
   def self.should_mark?(post)
-    post.post_type == Post.types[:regular] && post.topic.present? && banned?(post.user)
+    post.post_type == Post.types[:regular] && post.topic.present? && banned?(post.user) &&
+      !only_to_staff?(post)
+  end
+
+  # Private messages between the user and staff are never shadowbanned
+  def self.only_to_staff?(post)
+    return false if !post.topic.private_message?
+
+    post
+      .topic
+      .all_allowed_users
+      .human_users
+      .where(admin: false, moderator: false)
+      .where.not(id: post.user_id)
+      .none?
   end
 
   def self.hidden_topic?(topic)
