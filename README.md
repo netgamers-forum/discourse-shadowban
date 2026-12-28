@@ -27,6 +27,11 @@ still reach staff.
 A shadowban lasts a month at most. Somebody who should stay away for longer should be suspended, and told so.
 Staff cannot be shadowbanned. Starting and lifting a shadowban is recorded in the staff action log.
 
+## Shadowbanning somebody
+
+Use "Shadowban user" in the wrench menu of one of their posts, or on their admin page (Admin → Users). Pick an
+end date and give a reason. The admin page also shows the current shadowban, and lets you lift it early.
+
 ## Settings
 
 | Setting | Effect |

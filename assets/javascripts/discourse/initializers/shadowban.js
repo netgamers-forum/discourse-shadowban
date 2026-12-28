@@ -1,0 +1,45 @@
+import { withPluginApi } from "discourse/lib/plugin-api";
+import { i18n } from "discourse-i18n";
+import ShadowbanUserModal from "../components/modal/shadowban-user.gjs";
+import ShadowbanControls from "../components/shadowban-controls.gjs";
+
+export default {
+  name: "shadowban",
+
+  initialize(container) {
+    if (!container.lookup("service:current-user")?.can_shadowban) {
+      return;
+    }
+
+    withPluginApi((api) => {
+      api.renderInOutlet("admin-user-details", ShadowbanControls);
+
+      api.addPostAdminMenuButton((post) => {
+        if (!(post.user_id > 0) || post.admin || post.moderator) {
+          return;
+        }
+
+        return {
+          icon: "user-secret",
+          label: "shadowban.shadowban_user",
+          className: "shadowban-user",
+          action: () =>
+            container.lookup("service:modal").show(ShadowbanUserModal, {
+              model: {
+                userId: post.user_id,
+                username: post.username,
+                onSuccess: () =>
+                  container.lookup("service:toasts").success({
+                    data: {
+                      message: i18n("shadowban.started", {
+                        username: post.username,
+                      }),
+                    },
+                  }),
+              },
+            }),
+        };
+      });
+    });
+  },
+};

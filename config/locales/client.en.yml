@@ -1,0 +1,25 @@
+en:
+  js:
+    shadowban:
+      title: "Shadowban"
+      shadowban_user: "Shadowban user"
+      shadowbanned: "Shadowbanned?"
+      active: "Until %{date}, by %{username}"
+      explanation: "Their new posts will only be visible to themselves. They won't be told."
+      lift: "Lift shadowban"
+      reason: "Reason"
+      started: "%{username} is now shadowbanned."
+      modal:
+        title: "Shadowban %{username}"
+        explanation: "What they write during the shadowban will only be visible to themselves, also after it ends. They won't be told that they are shadowbanned."
+        duration: "Shadowban until"
+        one_month: "One month"
+        reason: "Reason (required)"
+        reason_private: "Only staff can see this reason."
+  admin_js:
+    admin:
+      logs:
+        staff_actions:
+          actions:
+            shadowban_user: "shadowban user"
+            shadowban_lift: "lift shadowban"
