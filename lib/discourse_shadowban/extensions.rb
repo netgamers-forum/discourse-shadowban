@@ -2,6 +2,11 @@
 
 module ::DiscourseShadowban
   module TopicViewExtension
+    # One query for all posts on the page
+    def shadowban_marked_post_ids
+      @shadowban_marked_post_ids ||= DiscourseShadowban.marked_post_ids(@topic)
+    end
+
     private
 
     def filter_post_types(posts)

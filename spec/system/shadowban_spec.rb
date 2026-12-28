@@ -112,6 +112,39 @@ RSpec.describe "Shadowbanning from the interface" do
     expect(active_ban).to have_attributes(created_by: moderator)
   end
 
+  it "labels marked posts for all staff" do
+    SiteSetting.shadowban_show_to_staff = true
+    reply = Fabricate(:post, topic: post.topic, user: user)
+    DiscourseShadowban::MarkedPost.mark!(reply)
+    label = ".first.username .shadowban-post-label"
+
+    sign_in(moderator)
+    visit(post.url)
+    expect(page).to have_css("#post_2 #{label}", text: "sent while shadowbanned", count: 1)
+    expect(page).to have_no_css("#post_1 .shadowban-post-label")
+
+    sign_in(user)
+    visit(post.url)
+    expect(page).to have_css("#post_2")
+    expect(page).to have_no_css(".shadowban-post-label")
+  end
+
+  it "shows the whole label on phones", mobile: true do
+    SiteSetting.shadowban_show_to_staff = true
+    DiscourseShadowban::MarkedPost.mark!(post)
+    sign_in(moderator)
+    visit(post.url)
+    expect(page).to have_css("#post_1 .shadowban-post-label")
+    overflow = page.evaluate_script(<<~JS)
+      (() => {
+        const label = document.querySelector("#post_1 .shadowban-post-label");
+        const names = label.closest(".names");
+        return label.getBoundingClientRect().right - names.getBoundingClientRect().right;
+      })()
+    JS
+    expect(overflow).to be <= 1
+  end
+
   it "is not offered to moderators by default" do
     sign_in(moderator)
     visit_admin_page

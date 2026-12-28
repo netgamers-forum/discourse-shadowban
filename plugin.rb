@@ -10,6 +10,7 @@
 enabled_site_setting :shadowban_enabled
 
 register_svg_icon "user-secret"
+register_asset "stylesheets/shadowban.scss"
 
 after_initialize do
   require_relative "lib/discourse_shadowban"
@@ -97,6 +98,22 @@ after_initialize do
     period = TrustLevel3Requirements::FORGIVENESS_PERIOD
     DiscourseShadowban::Ban.where(user_id: object.id, created_at: period.ago..).count
   end
+
+  # Labels the post for all staff, also those who cannot shadowban
+  add_to_serializer(
+    :post,
+    :shadowbanned,
+    include_condition: -> do
+      scope.is_staff? && scope.user.human? &&
+        (
+          if @topic_view
+            @topic_view.shadowban_marked_post_ids.include?(object.id)
+          else
+            DiscourseShadowban.marked?(object)
+          end
+        )
+    end,
+  ) { true }
 
   Discourse::Application.routes.append do
     scope "/shadowban", constraints: { user_id: /\d+/ } do

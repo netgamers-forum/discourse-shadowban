@@ -21,6 +21,9 @@ Direct links still work, so that a link shared by the shadowbanned user does not
 - The exception is a link to the first reply somebody has not read yet, when newer visible replies follow
   it. It cannot be told apart from Discourse resuming where they left off, so the marked reply stays hidden.
 
+Staff see "This message was sent while shadowbanned. It should be ignored." in red next to the author of a
+marked post, whenever they can see the post. This does not depend on who is allowed to shadowban.
+
 Private messages are marked too, unless everybody else in them is staff. This way a shadowbanned user can
 still reach staff.
 
@@ -54,7 +57,7 @@ that the user will read the reason.
 | Setting | Effect |
 | --- | --- |
 | `shadowban_enabled` | Turns the plugin on or off. While off, everything is visible and nothing is marked. |
-| `shadowban_show_to_staff` | Shows marked posts to admins and moderators. |
+| `shadowban_show_to_staff` | Shows marked posts to admins and moderators. Otherwise they only see them through direct links. |
 | `shadowban_allow_moderators` | Lets moderators start and lift shadowbans. Otherwise only admins can. |
 | `shadowban_send_message` | Tells users about their shadowban after it ended. Off by default. |
 | `shadowban_message_delay_days` | Days between the end and the message, from 30 (default) to 60. |

@@ -315,6 +315,62 @@ RSpec.describe "Shadowban" do
     end
   end
 
+  describe "the label for staff" do
+    fab!(:admin)
+
+    def labelled(path = "/t/#{topic.slug}/#{topic.id}.json")
+      get path
+      expect(response.status).to eq(200)
+      response.parsed_body["post_stream"]["posts"].filter_map { |p| p["id"] if p["shadowbanned"] }
+    end
+
+    it "is on marked posts only, for all staff, also after the shadowban" do
+      SiteSetting.shadowban_show_to_staff = true
+      ban.lift!(moderator)
+      [admin, moderator].each do |staff|
+        sign_in(staff)
+        expect(labelled).to eq([hidden_reply.id])
+        expect(labelled("/t/#{banned_topic.slug}/#{banned_topic.id}.json")).to eq([banned_op.id])
+        get "/posts/#{hidden_reply.id}.json"
+        expect(response.parsed_body["shadowbanned"]).to eq(true)
+        get "/posts/#{visible_reply.id}.json"
+        expect(response.parsed_body).not_to have_key("shadowbanned")
+      end
+    end
+
+    it "is there when staff only see the post through a direct link" do
+      sign_in(moderator)
+      path = "/t/#{topic.slug}/#{topic.id}/#{hidden_reply.post_number}.json"
+      expect(labelled).to be_empty
+      expect(labelled(path)).to eq([hidden_reply.id])
+    end
+
+    it "is in the nested view" do
+      SiteSetting.nested_replies_enabled = true
+      SiteSetting.shadowban_show_to_staff = true
+      sign_in(moderator)
+      get "/n/#{topic.slug}/#{topic.id}.json"
+      expect(response.status).to eq(200)
+      expect(response.body.scan('"shadowbanned":true').size).to eq(1)
+    end
+
+    it "is never sent to anybody else" do
+      path = "/t/#{topic.slug}/#{topic.id}/#{hidden_reply.post_number}.json"
+      [banned, viewer].each do |user|
+        sign_in(user)
+        get path
+        expect(response.body).to include("zanzibar")
+        expect(response.body).not_to include("shadowban")
+      end
+    end
+
+    it "disappears with the plugin" do
+      SiteSetting.shadowban_enabled = false
+      sign_in(moderator)
+      expect(labelled).to be_empty
+    end
+  end
+
   describe "private messages" do
     before { Jobs.run_immediately! }
 

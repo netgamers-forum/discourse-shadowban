@@ -4,6 +4,7 @@ import { withPluginApi } from "discourse/lib/plugin-api";
 import { i18n } from "discourse-i18n";
 import ShadowbanUserModal from "../components/modal/shadowban-user.gjs";
 import ShadowbanControls from "../components/shadowban-controls.gjs";
+import ShadowbanPostLabel from "../components/shadowban-post-label.gjs";
 
 async function showModal(container, post) {
   let user;
@@ -31,11 +32,22 @@ export default {
   name: "shadowban",
 
   initialize(container) {
-    if (!container.lookup("service:current-user")?.can_shadowban) {
+    const currentUser = container.lookup("service:current-user");
+    if (!currentUser?.staff) {
       return;
     }
 
     withPluginApi((api) => {
+      api.addTrackedPostProperties("shadowbanned");
+      api.renderAfterWrapperOutlet(
+        "post-meta-data-poster-name-user-link",
+        ShadowbanPostLabel
+      );
+
+      if (!currentUser.can_shadowban) {
+        return;
+      }
+
       api.renderInOutlet("admin-user-details", ShadowbanControls);
 
       api.addPostAdminMenuButton((post) => {

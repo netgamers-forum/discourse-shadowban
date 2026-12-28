@@ -1,0 +1,12 @@
+.shadowban-post-label {
+  color: red;
+  font-weight: bold;
+  margin-left: 0.25em;
+}
+
+// Names are cut off if they don't fit on one line, but the label has to be readable on phones
+.topic-meta-data .names .first:has(.shadowban-post-label) {
+  flex-shrink: 1;
+  overflow: visible;
+  white-space: normal;
+}

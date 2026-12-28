@@ -10,6 +10,7 @@ en:
       lift: "Lift shadowban"
       reason: "Reason"
       started: "%{username} is now shadowbanned."
+      post_label: "This message was sent while shadowbanned. It should be ignored."
       modal:
         title: "Shadowban User"
         duration: "Shadowban user until:"

@@ -60,6 +60,13 @@ module ::DiscourseShadowban
       .none?
   end
 
+  # The marked posts of a topic, also the deleted ones, because staff can see those
+  def self.marked_post_ids(topic)
+    return Set.new if !SiteSetting.shadowban_enabled
+    posts = Post.with_deleted.where(topic_id: topic.id)
+    MarkedPost.where(post_id: posts.select(:id)).pluck(:post_id).to_set
+  end
+
   def self.hidden_topic?(topic)
     SiteSetting.shadowban_enabled && MarkedPost.exists?(hidden_topic_id: topic.id)
   end
