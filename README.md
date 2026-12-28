@@ -8,11 +8,16 @@ Requires Discourse 2026.7 (ESR) or later. Tested on 2026.7.8 and 2027.1.0-latest
 ## How it works
 
 Every post and topic a user writes during a shadowban is marked. Marked posts and topics are only visible
-to their author, and stay hidden after the shadowban ends. Anything written before or after is not affected.
+to their author and staff, and stay hidden after the shadowban ends. Anything written before or after is not
+affected.
 
-They are left out of topics (flat and nested view), topic lists, search, similar topics, user profiles,
-feeds and digests. They don't send notifications or mailing list emails, bump topics, or change unread and
-reply counts.
+For everybody else they are left out of topics (flat and nested view), topic lists, search, similar topics,
+user profiles, feeds and digests. They don't send notifications or mailing list emails, bump topics, or change
+unread and reply counts.
+
+Admins and moderators see them like any other post, whoever is allowed to shadowban. A red text next to the
+author tells them apart: "This message was sent while shadowbanned. It should be ignored." Marked replies don't
+make a topic unread for staff either.
 
 Direct links still work, so that a link shared by the shadowbanned user does not give the shadowban away:
 
@@ -20,9 +25,6 @@ Direct links still work, so that a link shared by the shadowbanned user does not
 - A link to a marked reply shows that reply in its topic, but no other marked replies.
 - The exception is a link to the first reply somebody has not read yet, when newer visible replies follow
   it. It cannot be told apart from Discourse resuming where they left off, so the marked reply stays hidden.
-
-Staff see "This message was sent while shadowbanned. It should be ignored." in red next to the author of a
-marked post, whenever they can see the post. This does not depend on who is allowed to shadowban.
 
 Private messages are marked too, unless everybody else in them is staff. This way a shadowbanned user can
 still reach staff.
@@ -57,7 +59,6 @@ that the user will read the reason.
 | Setting | Effect |
 | --- | --- |
 | `shadowban_enabled` | Turns the plugin on or off. While off, everything is visible and nothing is marked. |
-| `shadowban_show_to_staff` | Shows marked posts to admins and moderators. Otherwise they only see them through direct links. |
 | `shadowban_allow_moderators` | Lets moderators start and lift shadowbans. Otherwise only admins can. |
 | `shadowban_send_message` | Tells users about their shadowban after it ended. Off by default. |
 | `shadowban_message_delay_days` | Days between the end and the message, from 30 (default) to 60. |

@@ -113,7 +113,6 @@ RSpec.describe "Shadowbanning from the interface" do
   end
 
   it "labels marked posts for all staff" do
-    SiteSetting.shadowban_show_to_staff = true
     reply = Fabricate(:post, topic: post.topic, user: user)
     DiscourseShadowban::MarkedPost.mark!(reply)
     label = ".first.username .shadowban-post-label"
@@ -130,7 +129,6 @@ RSpec.describe "Shadowbanning from the interface" do
   end
 
   it "shows the whole label on phones", mobile: true do
-    SiteSetting.shadowban_show_to_staff = true
     DiscourseShadowban::MarkedPost.mark!(post)
     sign_in(moderator)
     visit(post.url)

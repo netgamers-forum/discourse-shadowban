@@ -1,7 +1,6 @@
 en:
   site_settings:
     shadowban_enabled: "Enable shadowban"
-    shadowban_show_to_staff: "Show shadowbanned posts to staff"
     shadowban_allow_moderators: "Let moderators shadowban users. Otherwise only admins can."
     shadowban_send_message: "Tell users about their shadowban some time after it ended, with a private message from the system user that includes the reason. Only applies to shadowbans started while this is on."
     shadowban_message_delay_days: "Days between the end of a shadowban and the message about it"

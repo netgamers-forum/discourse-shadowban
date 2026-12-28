@@ -81,7 +81,7 @@ module ::DiscourseShadowban
   # everybody (e.g. the topics featured on the categories page).
   def self.sees_everything?(viewer)
     return true if !SiteSetting.shadowban_enabled
-    SiteSetting.shadowban_show_to_staff && viewer.present? && viewer.human? && viewer.staff?
+    viewer.present? && viewer.human? && viewer.staff?
   end
 
   def self.hidden_from?(post, viewer)

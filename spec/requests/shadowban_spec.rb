@@ -37,7 +37,6 @@ RSpec.describe "Shadowban" do
 
   before do
     SiteSetting.shadowban_enabled = true
-    SiteSetting.shadowban_show_to_staff = false
     [hidden_reply, banned_op].each { |post| DiscourseShadowban::MarkedPost.mark!(post) }
     Topic.reset_highest(topic.id)
   end
@@ -152,12 +151,13 @@ RSpec.describe "Shadowban" do
       expect(response.status).to eq(200)
     end
 
-    it "follows the staff setting" do
-      sign_in(moderator)
-      expect(stream_ids).not_to include(hidden_reply.id)
-      SiteSetting.shadowban_show_to_staff = true
-      expect(stream_ids).to include(hidden_reply.id)
-      expect(latest_ids).to include(banned_topic.id)
+    it "shows them to all staff, whoever is allowed to shadowban" do
+      expect(SiteSetting.shadowban_allow_moderators).to eq(false)
+      [moderator, Fabricate(:admin)].each do |staff|
+        sign_in(staff)
+        expect(stream_ids).to include(hidden_reply.id)
+        expect(latest_ids).to include(banned_topic.id)
+      end
     end
   end
 
@@ -282,10 +282,7 @@ RSpec.describe "Shadowban" do
       reports = ->(user) { TopicTrackingState.report(user).map(&:topic_id) }
       expect(reports.call(viewer)).to include(topic.id)
       expect(reports.call(viewer)).not_to include(banned_topic.id)
-      expect(reports.call(moderator)).not_to include(banned_topic.id)
-      SiteSetting.shadowban_show_to_staff = true
       expect(reports.call(moderator)).to include(banned_topic.id)
-      expect(reports.call(viewer)).not_to include(banned_topic.id)
     end
 
     it "hides posts and topics in digests" do
@@ -306,7 +303,6 @@ RSpec.describe "Shadowban" do
     end
 
     it "never features banned topics on the categories page" do
-      SiteSetting.shadowban_show_to_staff = true
       category = Fabricate(:category)
       banned_topic.update_columns(category_id: category.id)
       topic.update_columns(category_id: category.id)
@@ -325,7 +321,6 @@ RSpec.describe "Shadowban" do
     end
 
     it "is on marked posts only, for all staff, also after the shadowban" do
-      SiteSetting.shadowban_show_to_staff = true
       ban.lift!(moderator)
       [admin, moderator].each do |staff|
         sign_in(staff)
@@ -338,16 +333,8 @@ RSpec.describe "Shadowban" do
       end
     end
 
-    it "is there when staff only see the post through a direct link" do
-      sign_in(moderator)
-      path = "/t/#{topic.slug}/#{topic.id}/#{hidden_reply.post_number}.json"
-      expect(labelled).to be_empty
-      expect(labelled(path)).to eq([hidden_reply.id])
-    end
-
     it "is in the nested view" do
       SiteSetting.nested_replies_enabled = true
-      SiteSetting.shadowban_show_to_staff = true
       sign_in(moderator)
       get "/n/#{topic.slug}/#{topic.id}.json"
       expect(response.status).to eq(200)
@@ -565,6 +552,13 @@ RSpec.describe "Shadowban" do
       expect(row["posts_count"]).to eq(count)
     end
 
+    it "does not make the topic unread for anybody who can whisper" do
+      columns = %i[highest_post_number highest_staff_post_number]
+      counters = -> { topic.reload.slice(*columns) }
+      expect { reply_as(banned) }.not_to change(&counters)
+      expect { Topic.reset_highest(topic.id) }.not_to change(&counters)
+    end
+
     it "keeps the counters right when core recounts the topic" do
       reply_as(viewer)
       Topic.reset_highest(topic.id)
@@ -577,7 +571,6 @@ RSpec.describe "Shadowban" do
     end
 
     it "gives the next post a new number" do
-      SiteSetting.shadowban_show_to_staff = [true, false].sample
       first = reply_as(banned)
       second = reply_as(viewer, raw: "The next visible reply in the topic")
       expect(second.post_number).to eq(first.post_number + 1)
@@ -622,17 +615,9 @@ RSpec.describe "Shadowban" do
     it "does not announce the post to others live" do
       messages = MessageBus.track_publish("/topic/#{topic.id}") { reply_as(banned) }
       created = messages.select { |m| m.data[:type] == :created }
-      expect(created.map(&:user_ids)).to all(eq([banned.id]))
-      expect(created).to be_present
-
-      SiteSetting.shadowban_show_to_staff = true
-      messages =
-        MessageBus.track_publish("/topic/#{topic.id}") do
-          reply_as(banned, raw: "A second reply that staff can see")
-        end
-      created = messages.find { |m| m.data[:type] == :created }
-      expect(created.user_ids).to include(banned.id, moderator.id)
-      expect(created.user_ids).not_to include(viewer.id)
+      staff_ids = User.human_users.staff.pluck(:id)
+      expect(staff_ids).to include(moderator.id)
+      expect(created.map(&:user_ids)).to contain_exactly(contain_exactly(banned.id, *staff_ids))
     end
   end
 end

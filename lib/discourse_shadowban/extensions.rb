@@ -180,7 +180,7 @@ module ::DiscourseShadowban
           FROM shadowban_posts marks
           WHERE marks.hidden_topic_id = topics.id
             AND marks.user_id <> u.id
-            #{"AND NOT (u.admin OR u.moderator)" if SiteSetting.shadowban_show_to_staff}
+            AND NOT (u.admin OR u.moderator)
         )
       SQL
     end
@@ -193,8 +193,7 @@ module ::DiscourseShadowban
       return if shadowban_silent
       return super if topic.blank? || !DiscourseShadowban.marked?(self)
 
-      user_ids = [user_id]
-      user_ids |= User.human_users.staff.pluck(:id) if SiteSetting.shadowban_show_to_staff
+      user_ids = [user_id] | User.human_users.staff.pluck(:id)
       user_ids &= topic.secure_audience_publish_messages[:user_ids] if topic.private_message?
 
       MessageBus.publish(channel, message, opts.merge(user_ids: user_ids)) if user_ids.present?
@@ -237,13 +236,14 @@ module ::DiscourseShadowban
     end
 
     # These two feed reset_highest and reset_all_highest!, which recount topics
-    # when a post is deleted and in a scheduled job
+    # when a post is deleted and in a scheduled job. The staff one is for everybody
+    # who can whisper, and those are not always staff.
     def public_post_types_sql
       "#{super}#{shadowban_uncounted_sql}"
     end
 
     def staff_post_types_sql
-      SiteSetting.shadowban_show_to_staff ? super : "#{super}#{shadowban_uncounted_sql}"
+      "#{super}#{shadowban_uncounted_sql}"
     end
 
     private
@@ -264,11 +264,11 @@ module ::DiscourseShadowban
 
   module PostCreatorClassExtension
     # Picking the post number is what raises the topic's post count and marks it
-    # as unread. Core skips that for the post types used here.
+    # as unread. Core skips that for small actions.
     def before_create_tasks(post)
       if post.post_number.nil? && shadowban_uncounted?(post)
-        type = SiteSetting.shadowban_show_to_staff ? :whisper : :small_action
-        post.post_number = Topic.next_post_number(post.topic_id, post_type: Post.types[type])
+        small_action = Post.types[:small_action]
+        post.post_number = Topic.next_post_number(post.topic_id, post_type: small_action)
       end
       super
     end
