@@ -24,12 +24,16 @@ Direct links still work, so that a link shared by the shadowbanned user does not
 Private messages are marked too, unless everybody else in them is staff. This way a shadowbanned user can
 still reach staff.
 
+A shadowban lasts a month at most. Somebody who should stay away for longer should be suspended, and told so.
+Staff cannot be shadowbanned. Starting and lifting a shadowban is recorded in the staff action log.
+
 ## Settings
 
 | Setting | Effect |
 | --- | --- |
 | `shadowban_enabled` | Turns the plugin on or off. While off, everything is visible and nothing is marked. |
 | `shadowban_show_to_staff` | Shows marked posts to admins and moderators. |
+| `shadowban_allow_moderators` | Lets moderators start and lift shadowbans. Otherwise only admins can. |
 
 ## What is not hidden
 

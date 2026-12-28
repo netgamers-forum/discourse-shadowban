@@ -7,6 +7,18 @@ module ::DiscourseShadowban
     SiteSetting.shadowban_enabled && user.present? && Ban.active.exists?(user_id: user.id)
   end
 
+  # Whether a staff member can start and lift shadowbans
+  def self.available_to?(staff)
+    return false if !SiteSetting.shadowban_enabled || staff.blank?
+    staff.admin? || (staff.moderator? && SiteSetting.shadowban_allow_moderators)
+  end
+
+  # What staff see on the user's admin page
+  def self.ban_info(user)
+    ban = Ban.active.includes(:created_by).find_by(user_id: user.id)
+    ban && { ends_at: ban.ends_at, reason: ban.reason, created_by: ban.created_by&.username }
+  end
+
   # Whether a post is about to be, or has been, marked as shadowbanned
   def self.marked?(post)
     return false if !SiteSetting.shadowban_enabled || post.blank?

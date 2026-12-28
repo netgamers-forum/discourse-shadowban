@@ -3,3 +3,5 @@ plugins:
     default: false
   shadowban_show_to_staff:
     default: false
+  shadowban_allow_moderators:
+    default: false

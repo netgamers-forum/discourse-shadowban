@@ -2,3 +2,9 @@ en:
   site_settings:
     shadowban_enabled: "Enable shadowban"
     shadowban_show_to_staff: "Show shadowbanned posts to staff"
+    shadowban_allow_moderators: "Let moderators shadowban users. Otherwise only admins can."
+  shadowban:
+    errors:
+      already_active: "This user is already shadowbanned."
+      ends_in_the_past: "must be in the future."
+      too_long: "can't be more than a month away. Suspend the user instead."

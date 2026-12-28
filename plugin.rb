@@ -13,6 +13,7 @@ after_initialize do
   require_relative "lib/discourse_shadowban"
   require_relative "app/models/discourse_shadowban/ban"
   require_relative "app/models/discourse_shadowban/marked_post"
+  require_relative "app/controllers/discourse_shadowban/bans_controller"
   require_relative "lib/discourse_shadowban/extensions"
 
   reloadable_patch do
@@ -48,6 +49,31 @@ after_initialize do
       DiscourseShadowban.filter_topics(topics, topic_query.user)
     else
       topics
+    end
+  end
+
+  add_to_class(:guardian, :can_shadowban?) do |target|
+    DiscourseShadowban.available_to?(user) && target.present? && target.human? && !target.staff?
+  end
+
+  add_to_serializer(
+    :current_user,
+    :can_shadowban,
+    include_condition: -> { DiscourseShadowban.available_to?(object) },
+  ) { true }
+
+  add_to_serializer(:admin_detailed_user, :can_shadowban) { scope.can_shadowban?(object) }
+
+  add_to_serializer(
+    :admin_detailed_user,
+    :shadowban,
+    include_condition: -> { scope.can_shadowban?(object) },
+  ) { DiscourseShadowban.ban_info(object) }
+
+  Discourse::Application.routes.append do
+    scope "/shadowban", constraints: { user_id: /\d+/ } do
+      post "/:user_id" => "discourse_shadowban/bans#create"
+      delete "/:user_id" => "discourse_shadowban/bans#destroy"
     end
   end
 
