@@ -1,80 +1,60 @@
-# name: shadowban
+# frozen_string_literal: true
+
+# name: discourse-shadowban
 # about: Hide a user's posts from everybody else
-# version: 0.1.0
+# version: 0.2.0
 # authors: Crius - Inspired by Michael Howell (notriddle)
 # url: https://github.com/netgamers-forum/discourse-shadowban
+# required_version: 2026.7.0
+
 enabled_site_setting :shadowban_enabled
 
-module ::MyPluginModule
-    PLUGIN_NAME = "discourse-shadowban"
-end
-
 after_initialize do
+  require_relative "lib/discourse_shadowban"
+  require_relative "lib/discourse_shadowban/extensions"
 
-  module ::DiscourseShadowbanTopicView
-    def filter_post_types(posts)
-      result = super(posts)
-      if SiteSetting.shadowban_show_to_staff && @user&.staff?
-        result
-      else
-        result.where(
-          'posts.user_id NOT IN (SELECT u.id FROM users u WHERE username_lower IN (?) AND u.id != ?)',
-          SiteSetting.shadowban_users.split('|'),
-          @user&.id || 0
-        )
-      end
+  reloadable_patch do
+    # Reading
+    ::TopicView.prepend(DiscourseShadowban::TopicViewExtension)
+    ::TopicQuery.prepend(DiscourseShadowban::TopicQueryExtension)
+    ::NestedReplies::TreeLoader.prepend(DiscourseShadowban::TreeLoaderExtension)
+    ::Guardian.prepend(DiscourseShadowban::GuardianExtension)
+    # Only in 2027.1 and later
+    if ::Guardian.method_defined?(:filter_visible_posts)
+      ::Guardian.prepend(DiscourseShadowban::GuardianScopeExtension)
+    end
+    ::Search.prepend(DiscourseShadowban::SearchExtension)
+    ::PostsController.prepend(DiscourseShadowban::PostsControllerExtension)
+    ::UserSummary.prepend(DiscourseShadowban::UserSummaryExtension)
+    ::UserAction.singleton_class.prepend(DiscourseShadowban::UserActionExtension)
+
+    # Notifications, emails and live updates
+    ::PostAlerter.prepend(DiscourseShadowban::PostAlerterExtension)
+    ::PostJobsEnqueuer.prepend(DiscourseShadowban::PostJobsEnqueuerExtension)
+    ::Post.prepend(DiscourseShadowban::PostExtension)
+    ::Post.singleton_class.prepend(DiscourseShadowban::PostClassExtension)
+
+    # Topic and user counters
+    ::Topic.singleton_class.prepend(DiscourseShadowban::TopicClassExtension)
+    ::PostCreator.prepend(DiscourseShadowban::PostCreatorExtension)
+    ::PostCreator.singleton_class.prepend(DiscourseShadowban::PostCreatorClassExtension)
+  end
+
+  register_modifier(:topic_query_create_list_topics) do |topics, _options, topic_query|
+    if topics.is_a?(ActiveRecord::Relation)
+      DiscourseShadowban.filter(topics, "topics.user_id", topic_query.user)
+    else
+      topics
     end
   end
 
-  class ::TopicView
-    prepend ::DiscourseShadowbanTopicView
-  end
-
-  module ::DiscourseShadowbanTopicQuery
-    def default_results(options = {})
-      result = super(options)
-      if SiteSetting.shadowban_show_to_staff && @user&.staff?
-        result
-      else
-        result.where(
-          'topics.user_id NOT IN (SELECT u.id FROM users u WHERE username_lower IN (?) AND u.id != ?)',
-          SiteSetting.shadowban_users.split('|'),
-          @user&.id || 0
-        )
-      end
+  # Otherwise a user could escape the shadowban by changing their username
+  on(:username_changed) do |old_username, new_username|
+    names = SiteSetting.shadowban_users.split("|")
+    old_name = User.normalize_username(old_username)
+    if names.any? { |name| User.normalize_username(name) == old_name }
+      names.map! { |name| User.normalize_username(name) == old_name ? new_username : name }
+      SiteSetting.shadowban_users = names.join("|")
     end
-  end
-
-  class ::TopicQuery
-    prepend ::DiscourseShadowbanTopicQuery
-  end
-
-  module ::DiscourseShadowbanPostAlerter
-    def create_notification(user, type, post, opts = {})
-      if (SiteSetting.shadowban_show_to_staff && user&.staff?) || SiteSetting.shadowban_users.split('|').find_index(post.user&.username_lower).nil?
-        super(user, type, post, opts)
-      end
-    end
-  end
-
-  class ::PostAlerter
-    prepend ::DiscourseShadowbanPostAlerter
-  end
-
-  module ::DiscourseShadowbanPostCreator
-    def update_topic_stats
-      if SiteSetting.shadowban_users.split('|').find_index(@post.user&.username_lower).nil?
-        super
-      end
-    end
-    def update_user_counts
-      if SiteSetting.shadowban_users.split('|').find_index(@post.user&.username_lower).nil?
-        super
-      end
-    end
-  end
-
-  class ::PostCreator
-    prepend ::DiscourseShadowbanPostCreator
   end
 end

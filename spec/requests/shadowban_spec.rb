@@ -1,0 +1,405 @@
+# frozen_string_literal: true
+
+RSpec.describe "Shadowban" do
+  fab!(:author) { Fabricate(:user, username: "RegularJoe", refresh_auto_groups: true) }
+  fab!(:banned) { Fabricate(:user, username: "BadGuy", refresh_auto_groups: true) }
+  fab!(:viewer) { Fabricate(:user, refresh_auto_groups: true) }
+  fab!(:moderator)
+  fab!(:topic) { Fabricate(:topic, user: author, title: "An ordinary topic about gardening") }
+  fab!(:op) { Fabricate(:post, topic: topic, user: author, raw: "The opening post of this topic") }
+  fab!(:visible_reply) do
+    Fabricate(:post, topic: topic, user: viewer, raw: "A perfectly visible reply here")
+  end
+  fab!(:hidden_reply) do
+    Fabricate(
+      :post,
+      topic: topic,
+      user: banned,
+      raw: "zanzibar secret reply content",
+      reply_to_post_number: 1,
+    )
+  end
+  fab!(:banned_topic) do
+    Fabricate(:topic, user: banned, title: "Zanzibar topic by the banned user")
+  end
+  fab!(:banned_op) do
+    Fabricate(:post, topic: banned_topic, user: banned, raw: "zanzibar secret opening post")
+  end
+
+  before do
+    SiteSetting.shadowban_enabled = true
+    SiteSetting.shadowban_users = "badguy"
+    SiteSetting.shadowban_show_to_staff = false
+  end
+
+  def stream_ids(path = "/t/#{topic.slug}/#{topic.id}.json")
+    get path
+    expect(response.status).to eq(200)
+    response.parsed_body["post_stream"]["posts"].map { |p| p["id"] }
+  end
+
+  def latest_ids
+    get "/latest.json"
+    expect(response.status).to eq(200)
+    response.parsed_body["topic_list"]["topics"].map { |t| t["id"] }
+  end
+
+  describe "settings" do
+    it "does nothing while the plugin is disabled" do
+      SiteSetting.shadowban_enabled = false
+      sign_in(viewer)
+      expect(stream_ids).to include(hidden_reply.id)
+      expect(latest_ids).to include(banned_topic.id)
+    end
+
+    it "does nothing with an empty list" do
+      SiteSetting.shadowban_users = ""
+      sign_in(viewer)
+      expect(stream_ids).to include(hidden_reply.id)
+      expect(latest_ids).to include(banned_topic.id)
+    end
+
+    it "matches usernames regardless of case" do
+      SiteSetting.shadowban_users = "BadGuy"
+      sign_in(viewer)
+      expect(stream_ids).not_to include(hidden_reply.id)
+    end
+
+    it "supports several users" do
+      SiteSetting.shadowban_users = "someoneelse|badguy"
+      sign_in(viewer)
+      expect(stream_ids).not_to include(hidden_reply.id)
+    end
+  end
+
+  describe "who can see the posts" do
+    it "hides them from anonymous users" do
+      expect(stream_ids).to contain_exactly(op.id, visible_reply.id)
+      expect(latest_ids).to contain_exactly(topic.id)
+    end
+
+    it "hides them from other users" do
+      sign_in(viewer)
+      expect(stream_ids).to contain_exactly(op.id, visible_reply.id)
+      expect(latest_ids).to contain_exactly(topic.id)
+    end
+
+    it "shows them to their author" do
+      sign_in(banned)
+      expect(stream_ids).to include(hidden_reply.id)
+      expect(latest_ids).to include(banned_topic.id)
+      get "/t/#{banned_topic.id}.json"
+      expect(response.status).to eq(200)
+      get "/posts/#{hidden_reply.id}.json"
+      expect(response.status).to eq(200)
+    end
+
+    it "follows the staff setting" do
+      sign_in(moderator)
+      expect(stream_ids).not_to include(hidden_reply.id)
+      SiteSetting.shadowban_show_to_staff = true
+      expect(stream_ids).to include(hidden_reply.id)
+      expect(latest_ids).to include(banned_topic.id)
+    end
+  end
+
+  describe "other ways to reach the posts" do
+    before { sign_in(viewer) }
+
+    it "hides posts requested by id through the topic" do
+      get "/t/#{topic.id}/posts.json", params: { post_ids: [hidden_reply.id, op.id] }
+      expect(response.parsed_body["post_stream"]["posts"].map { |p| p["id"] }).to eq([op.id])
+    end
+
+    it "404s the topic itself" do
+      get "/t/#{banned_topic.slug}/#{banned_topic.id}.json"
+      expect(response.status).to eq(404)
+      get "/t/#{banned_topic.slug}/#{banned_topic.id}"
+      expect(response.status).to eq(404)
+    end
+
+    it "hides single posts" do
+      get "/posts/#{hidden_reply.id}.json"
+      expect(response.status).to be_in([403, 404])
+      get "/posts/by_number/#{topic.id}/#{hidden_reply.post_number}.json"
+      expect(response.status).to be_in([403, 404])
+      get "/raw/#{topic.id}/#{hidden_reply.post_number}"
+      expect(response.body).not_to include("zanzibar")
+      get "/raw/#{topic.id}"
+      expect(response.body).not_to include("zanzibar")
+    end
+
+    it "hides replies to a post" do
+      PostReply.find_or_create_by!(post_id: op.id, reply_post_id: hidden_reply.id)
+      get "/posts/#{op.id}/replies.json"
+      expect(response.status).to eq(200)
+      expect(response.body).not_to include("zanzibar")
+    end
+
+    it "hides posts in the nested view" do
+      SiteSetting.nested_replies_enabled = true
+      child =
+        Fabricate(
+          :post,
+          topic: topic,
+          user: banned,
+          raw: "zanzibar nested child",
+          reply_to_post_number: visible_reply.post_number,
+        )
+      %w[top new old].each do |sort|
+        get "/n/#{topic.slug}/#{topic.id}.json", params: { sort: sort }
+        expect(response.status).to eq(200)
+        expect(response.body).to include("perfectly visible")
+        expect(response.body).not_to include("zanzibar")
+      end
+      get "/n/#{topic.slug}/#{topic.id}.json", params: { sort: "top" }
+      node = response.parsed_body["roots"].find { |r| r["id"] == visible_reply.id }
+      expect(node["direct_reply_count"]).to eq(0)
+      get "/n/#{topic.slug}/#{topic.id}/children/#{visible_reply.post_number}.json",
+          params: {
+            sort: "top",
+          }
+      expect(response.body).not_to include("zanzibar")
+      get "/n/#{topic.slug}/#{topic.id}/context/#{child.post_number}.json", params: { sort: "top" }
+      expect(response.body).not_to include("zanzibar")
+    end
+
+    it "hides posts in search" do
+      SearchIndexer.enable
+      [hidden_reply, banned_op, visible_reply].each { |p| SearchIndexer.index(p, force: true) }
+      get "/search.json", params: { q: "perfectly" }
+      expect(response.body).to include("perfectly")
+      get "/search.json", params: { q: "zanzibar" }
+      expect(response.parsed_body["posts"]).to be_blank
+    ensure
+      SearchIndexer.disable
+    end
+
+    it "hides topics from the similar topics suggestions" do
+      SearchIndexer.enable
+      SiteSetting.minimum_topics_similar = 0
+      [topic, banned_topic].each { |t| SearchIndexer.index(t, force: true) }
+      [op, banned_op].each { |p| SearchIndexer.index(p, force: true) }
+      expect(Topic.similar_to("ordinary topic gardening", "opening post", viewer)).to include(topic)
+      title = "Zanzibar topic by the banned user"
+      expect(Topic.similar_to(title, "zanzibar secret", viewer)).not_to include(banned_topic)
+      expect(Topic.similar_to(title, "zanzibar secret", banned)).to include(banned_topic)
+    ensure
+      SearchIndexer.disable
+    end
+
+    it "hides posts in the nested view with hot sort and flattened replies" do
+      SiteSetting.nested_replies_enabled = true
+      SiteSetting.nested_replies_hot_sort_enabled = true
+      SiteSetting.nested_replies_cap_nesting_depth = true
+      SiteSetting.nested_replies_max_depth = 1
+      parent = Fabricate(:post, topic: topic, user: author, reply_to_post_number: 2)
+      [viewer, banned].each do |user|
+        Fabricate(
+          :post,
+          topic: topic,
+          user: user,
+          raw: user == banned ? "zanzibar deep child" : "a visible deep child",
+          reply_to_post_number: parent.post_number,
+        )
+      end
+      %w[hot top].each do |sort|
+        get "/n/#{topic.slug}/#{topic.id}.json", params: { sort: sort }
+        expect(response.status).to eq(200)
+        expect(response.body).not_to include("zanzibar")
+        get "/n/#{topic.slug}/#{topic.id}/children/2.json", params: { sort: sort, depth: 1 }
+        expect(response.status).to eq(200)
+        expect(response.body).to include("visible deep child")
+        expect(response.body).not_to include("zanzibar")
+      end
+    end
+
+    it "hides posts in user activity" do
+      UserActionManager.enable
+      [hidden_reply, banned_op].each { |p| UserActionManager.post_created(p) }
+      UserActionManager.topic_created(banned_topic)
+      get "/user_actions.json", params: { username: banned.username, filter: "4,5" }
+      expect(response.parsed_body["user_actions"]).to be_blank
+      sign_in(banned)
+      get "/user_actions.json", params: { username: banned.username, filter: "4,5" }
+      expect(response.parsed_body["user_actions"]).to be_present
+    end
+
+    it "hides posts in the profile summary and topic list" do
+      get "/u/#{banned.username}/summary.json"
+      expect(response.body).not_to match(/zanzibar/i)
+      get "/topics/created-by/#{banned.username}.json"
+      expect(response.body).not_to match(/zanzibar/i)
+    end
+
+    it "hides posts in the latest posts feeds" do
+      get "/posts.json"
+      expect(response.status).to eq(200)
+      expect(response.body).to include("perfectly visible")
+      expect(response.body).not_to include("zanzibar")
+      get "/u/#{banned.username}/activity.json"
+      expect(response.body).not_to include("zanzibar")
+    end
+
+    it "hides posts and topics in digests" do
+      Topic.update_all(created_at: 1.day.ago)
+      ids = Topic.for_digest(viewer, 1.year.ago, include_tl0: true).pluck(:id)
+      expect(ids).to include(topic.id)
+      expect(ids).not_to include(banned_topic.id)
+      ids = Post.for_mailing_list(viewer, 1.year.ago).pluck(:id)
+      expect(ids).to include(visible_reply.id)
+      expect(ids).not_to include(hidden_reply.id)
+    end
+
+    it "keeps showing posts whose author was deleted" do
+      visible_reply.update_columns(user_id: nil)
+      topic.update_columns(user_id: nil)
+      expect(stream_ids).to contain_exactly(op.id, visible_reply.id)
+      expect(latest_ids).to contain_exactly(topic.id)
+    end
+
+    it "keeps a banned user's topic reachable when others replied, without their posts" do
+      reply = Fabricate(:post, topic: banned_topic, user: author)
+      expect(stream_ids("/t/#{banned_topic.id}.json")).to eq([reply.id])
+      expect(latest_ids).not_to include(banned_topic.id)
+      get "/t/#{banned_topic.slug}/#{banned_topic.id}"
+      expect(response.status).to eq(200)
+      expect(response.body).not_to include("zanzibar secret")
+    end
+
+    it "never features banned topics on the categories page" do
+      SiteSetting.shadowban_show_to_staff = true
+      category = Fabricate(:category)
+      banned_topic.update_columns(category_id: category.id)
+      topic.update_columns(category_id: category.id)
+      CategoryFeaturedTopic.feature_topics_for(category)
+      expect(CategoryFeaturedTopic.where(category: category).pluck(:topic_id)).to eq([topic.id])
+    end
+  end
+
+  describe "creating posts" do
+    before { Jobs.run_immediately! }
+
+    def reply_as(user, raw: "Hello @#{author.username}, this is a new reply")
+      PostCreator.create!(user, topic_id: topic.id, raw: raw, reply_to_post_number: 1)
+    end
+
+    it "notifies for normal users only" do
+      expect { reply_as(viewer) }.to change { author.notifications.count }
+      expect {
+        reply_as(banned, raw: "Another reply for @#{author.username} to read")
+      }.not_to change { author.notifications.count }
+    end
+
+    it "still notifies the banned user about their own post" do
+      PostActionNotifier.enable
+      expect { PostActionCreator.like(moderator, hidden_reply) }.to change {
+        banned.notifications.count
+      }
+    end
+
+    it "does not bump the topic or change the last poster" do
+      topic.update_columns(bumped_at: 1.day.ago, last_post_user_id: viewer.id)
+      expect { reply_as(banned) }.not_to change { topic.reload.bumped_at }
+      expect(topic.last_post_user_id).to eq(viewer.id)
+      expect { reply_as(viewer) }.to change { topic.reload.bumped_at }
+    end
+
+    it "does not make the topic unread or raise its reply count" do
+      TopicUser.change(
+        viewer.id,
+        topic.id,
+        last_read_post_number: topic.reload.highest_post_number,
+        notification_level: NotificationLevels.all[:tracking],
+      )
+      count = topic.posts_count
+      reply_as(banned)
+      sign_in(viewer)
+      get "/latest.json"
+      row = response.parsed_body["topic_list"]["topics"].find { |t| t["id"] == topic.id }
+      expect(row["unread_posts"].to_i).to eq(0)
+      expect(row["posts_count"]).to eq(count)
+    end
+
+    it "keeps the counters right when core recounts the topic" do
+      reply_as(viewer)
+      Topic.reset_highest(topic.id)
+      before = topic.reload.slice(:highest_post_number, :posts_count, :last_post_user_id)
+      reply_as(banned)
+      Topic.reset_highest(topic.id)
+      expect(topic.reload.slice(*before.keys)).to eq(before)
+      Topic.reset_all_highest!
+      expect(topic.reload.slice(*before.keys)).to eq(before)
+
+      SiteSetting.shadowban_users = ""
+      Topic.reset_all_highest!
+      expect(topic.reload.posts_count).to eq(before["posts_count"] + 2)
+    end
+
+    it "gives the next post a new number" do
+      SiteSetting.shadowban_show_to_staff = [true, false].sample
+      first = reply_as(banned)
+      second = reply_as(viewer, raw: "The next visible reply in the topic")
+      expect(second.post_number).to eq(first.post_number + 1)
+      expect(topic.reload.highest_post_number).to eq(second.post_number)
+    end
+
+    it "does not raise the reply count of the post it replies to" do
+      expect { reply_as(banned) }.not_to change { op.reload.reply_count }
+      expect { reply_as(viewer, raw: "A reply that should be counted") }.to change {
+        op.reload.reply_count
+      }.by(1)
+    end
+
+    it "does not email the post to users in mailing list mode" do
+      Jobs.run_later!
+      reply_as(banned)
+      expect_not_enqueued_with(job: :notify_mailing_list_subscribers)
+      expect_not_enqueued_with(job: :post_update_topic_tracking_state)
+      reply_as(viewer, raw: "A reply that should be emailed")
+      expect_job_enqueued(job: :notify_mailing_list_subscribers)
+    end
+
+    it "keeps counters normal in the banned user's own topic" do
+      post =
+        PostCreator.create!(banned, title: "Yet another topic to look at", raw: "Some text here")
+      PostCreator.create!(banned, topic_id: post.topic_id, raw: "And here is a follow up")
+      own = post.topic.reload
+      expect(own.posts_count).to eq(2)
+      expect(own.highest_post_number).to eq(2)
+      expect(own.last_posted_at).to be_present
+    end
+
+    it "follows a change of username" do
+      UsernameChanger.change(banned, "Innocent", banned)
+      expect(SiteSetting.shadowban_users).to eq("Innocent")
+      sign_in(viewer)
+      expect(stream_ids).not_to include(hidden_reply.id)
+    end
+
+    it "lets a banned user open a topic they created" do
+      post =
+        PostCreator.create!(banned, title: "A brand new topic to look at", raw: "Some text here")
+      sign_in(banned)
+      get "/t/#{post.topic_id}.json"
+      expect(response.status).to eq(200)
+      expect(latest_ids).to include(post.topic_id)
+    end
+
+    it "does not announce the post to others live" do
+      messages = MessageBus.track_publish("/topic/#{topic.id}") { reply_as(banned) }
+      created = messages.select { |m| m.data[:type] == :created }
+      expect(created.map(&:user_ids)).to all(eq([banned.id]))
+      expect(created).to be_present
+
+      SiteSetting.shadowban_show_to_staff = true
+      messages =
+        MessageBus.track_publish("/topic/#{topic.id}") do
+          reply_as(banned, raw: "A second reply that staff can see")
+        end
+      created = messages.find { |m| m.data[:type] == :created }
+      expect(created.user_ids).to include(banned.id, moderator.id)
+      expect(created.user_ids).not_to include(viewer.id)
+    end
+  end
+end

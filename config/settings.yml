@@ -3,5 +3,7 @@ plugins:
     default: false
   shadowban_users:
     default: ""
+    type: list
+    list_type: simple
   shadowban_show_to_staff:
     default: false

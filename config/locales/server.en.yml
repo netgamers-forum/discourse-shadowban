@@ -1,6 +1,5 @@
-# encoding: utf-8
 en:
   site_settings:
     shadowban_enabled: "Enable shadowban"
-    shadowban_users: "Users subject to the shadowban"
+    shadowban_users: "Usernames subject to the shadowban. Their posts and topics are only visible to themselves."
     shadowban_show_to_staff: "Show shadowbanned posts to staff"
