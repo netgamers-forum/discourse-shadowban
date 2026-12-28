@@ -24,6 +24,9 @@ Direct links still work, so that a link shared by the shadowbanned user does not
 Private messages are marked too, unless everybody else in them is staff. This way a shadowbanned user can
 still reach staff.
 
+Likes and reactions given during a shadowban are never stored, except in private messages with only staff.
+They look normal to the shadowbanned user, but only until the page is loaded again.
+
 A shadowban lasts a month at most. Somebody who should stay away for longer should be suspended, and told so.
 Staff cannot be shadowbanned. Starting and lifting a shadowban is recorded in the staff action log.
 
@@ -58,8 +61,13 @@ that the user will read the reason.
 
 ## What is not hidden
 
-- Chat messages, likes and reactions.
+- Chat messages and their reactions.
 - The user's avatar among a topic's participants.
 - Topic addresses in `sitemap.xml`.
+
+## To be improved
+
+- Reactions given during a shadowban disappear for their author when the page is loaded again, or when
+  somebody else reacts to the same post. Storing them, marked like posts are, would avoid this.
 
 [plugin]: https://meta.discourse.org/t/install-a-plugin/19157

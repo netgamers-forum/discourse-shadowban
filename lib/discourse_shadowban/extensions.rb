@@ -182,7 +182,10 @@ module ::DiscourseShadowban
   end
 
   module PostExtension
+    attr_accessor :shadowban_silent, :shadowban_dropped_like
+
     def publish_message!(channel, message, opts = {})
+      return if shadowban_silent
       return super if topic.blank? || !DiscourseShadowban.marked?(self)
 
       user_ids = [user_id]
@@ -283,6 +286,62 @@ module ::DiscourseShadowban
 
     def update_user_counts
       super if !DiscourseShadowban.marked?(@post)
+    end
+  end
+
+  # Likes and reactions given during a shadowban are never stored. The browser shows them until
+  # the page is loaded again. Removing one from before the shadowban works as usual.
+  module PostActionCreatorExtension
+    def perform
+      return super if @post_action_name != :like
+      return super if !DiscourseShadowban.drops_reactions?(@created_by, @post) || !post_can_act?
+
+      @post.shadowban_dropped_like = true
+      result = PostActionCreator::CreateResult.new
+      result.success = true
+      result.post_action =
+        PostAction.new(user: @created_by, post: @post, post_action_type_id: @post_action_type_id)
+      result
+    end
+  end
+
+  module PostActionDestroyerExtension
+    def perform
+      like = { user: @destroyed_by, post_action_type_id: PostActionType::LIKE_POST_ACTION_ID }
+      return super if @post_action_type_id != like[:post_action_type_id]
+      return super if !DiscourseShadowban.drops_reactions?(@destroyed_by, @post)
+      return super if PostAction.exists?(post: @post, **like)
+
+      result = PostActionDestroyer::DestroyResult.new
+      result.success = true
+      result.post = @post
+      result
+    end
+  end
+
+  # The browser takes over the answer to a like, so it has to include the dropped one
+  module PostSerializerExtension
+    def actions_summary
+      return super if !object.shadowban_dropped_like
+
+      like = { id: PostActionType::LIKE_POST_ACTION_ID }
+      others = super.reject { |action| like.merge!(action) if action[:id] == like[:id] }
+      [
+        { **like.except(:can_act), count: like[:count].to_i + 1, acted: true, can_undo: true },
+        *others,
+      ]
+    end
+  end
+
+  # From the bundled discourse-reactions plugin
+  module ReactionManagerExtension
+    def toggle!
+      return super if reaction_value == previous_reaction_value
+      return super if !DiscourseShadowban.drops_reactions?(@user, @post)
+      return super if !@user.guardian.can_use_reactions?(@post)
+
+      # The callers tell everybody's browser about the reaction through this post
+      @post.shadowban_silent = true
     end
   end
 end

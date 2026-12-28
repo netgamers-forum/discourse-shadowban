@@ -42,8 +42,13 @@ module ::DiscourseShadowban
       !only_to_staff?(post)
   end
 
+  # Whether a user's likes and reactions to a post are ignored
+  def self.drops_reactions?(user, post)
+    post&.topic.present? && banned?(user) && !only_to_staff?(post, from: user.id)
+  end
+
   # Private messages between the user and staff are never shadowbanned
-  def self.only_to_staff?(post)
+  def self.only_to_staff?(post, from: post.user_id)
     return false if !post.topic.private_message?
 
     post
@@ -51,7 +56,7 @@ module ::DiscourseShadowban
       .all_allowed_users
       .human_users
       .where(admin: false, moderator: false)
-      .where.not(id: post.user_id)
+      .where.not(id: from)
       .none?
   end
 

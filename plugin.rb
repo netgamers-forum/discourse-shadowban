@@ -41,6 +41,14 @@ after_initialize do
     ::Post.prepend(DiscourseShadowban::PostExtension)
     ::Post.singleton_class.prepend(DiscourseShadowban::PostClassExtension)
 
+    # Likes and reactions
+    ::PostActionCreator.prepend(DiscourseShadowban::PostActionCreatorExtension)
+    ::PostActionDestroyer.prepend(DiscourseShadowban::PostActionDestroyerExtension)
+    ::PostSerializer.prepend(DiscourseShadowban::PostSerializerExtension)
+    if defined?(::DiscourseReactions::ReactionManager)
+      ::DiscourseReactions::ReactionManager.prepend(DiscourseShadowban::ReactionManagerExtension)
+    end
+
     # Topic and user counters
     ::Topic.singleton_class.prepend(DiscourseShadowban::TopicClassExtension)
     ::PostCreator.prepend(DiscourseShadowban::PostCreatorExtension)
