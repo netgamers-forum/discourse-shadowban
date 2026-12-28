@@ -80,6 +80,16 @@ after_initialize do
     include_condition: -> { scope.can_shadowban?(object) },
   ) { DiscourseShadowban.ban_info(object) }
 
+  # Shown next to the number of times the user was suspended and silenced
+  add_to_serializer(
+    :admin_detailed_user,
+    :shadowban_count,
+    include_condition: -> { scope.can_shadowban?(object) },
+  ) do
+    period = TrustLevel3Requirements::FORGIVENESS_PERIOD
+    DiscourseShadowban::Ban.where(user_id: object.id, created_at: period.ago..).count
+  end
+
   Discourse::Application.routes.append do
     scope "/shadowban", constraints: { user_id: /\d+/ } do
       post "/:user_id" => "discourse_shadowban/bans#create"

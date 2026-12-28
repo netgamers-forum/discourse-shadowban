@@ -1,24 +1,28 @@
 en:
   js:
     shadowban:
-      title: "Shadowban"
+      shadowban: "Shadowban"
       shadowban_user: "Shadowban user"
       shadowbanned: "Shadowbanned?"
-      active: "Until %{date}, by %{username}"
-      explanation: "Their new posts will only be visible to themselves. They get no notice of it."
+      shadowbanned_by: "Shadowbanned by"
+      until: "(until %{date})"
+      explanation: "Only a shadowbanned user sees their new posts."
       lift: "Lift shadowban"
       reason: "Reason"
       started: "%{username} is now shadowbanned."
       modal:
-        title: "Shadowban %{username}"
-        explanation: "What they write during the shadowban will only be visible to themselves, also after it ends. They get no notice when it starts."
-        duration: "Shadowban until"
+        title: "Shadowban User"
+        duration: "Shadowban user until:"
         one_month: "One month"
-        reason: "Reason (required)"
-        reason_private: "Only staff can see this reason."
+        reason: "Shadowban Reason"
+        reason_private: "Why are you shadowbanning? This text <b>will only be visible to staff</b>."
         reason_shared:
-          one: "%{username} will read this reason: it is sent to them %{count} day after the shadowban ends."
-          other: "%{username} will read this reason: it is sent to them %{count} days after the shadowban ends."
+          one: "Why are you shadowbanning? This text <b>will be sent to the user</b>, %{count} day after the shadowban ends."
+          other: "Why are you shadowbanning? This text <b>will be sent to the user</b>, %{count} days after the shadowban ends."
+        explanation: "What the user writes during the shadowban stays hidden after it ends. They get no notice when it starts."
+        history:
+          one: "They have been <b>shadowbanned %{count} time</b>."
+          other: "They have been <b>shadowbanned %{count} times</b>."
   admin_js:
     admin:
       logs:

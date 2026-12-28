@@ -73,10 +73,9 @@ RSpec.describe DiscourseShadowban::BansController do
       ban = DiscourseShadowban::Ban.last
       expect(ban).to have_attributes(user: user, created_by: admin, reason: "Being rude")
       expect(ban.ends_at).to be_within(1.second).of(3.days.from_now)
-      expect(response.parsed_body["shadowban"]).to include(
-        "reason" => "Being rude",
-        "created_by" => admin.username,
-      )
+      shadowban = response.parsed_body["shadowban"]
+      expect(shadowban["reason"]).to eq("Being rude")
+      expect(shadowban["created_by"]["username"]).to eq(admin.username)
     end
 
     it "requires a reason" do
@@ -207,10 +206,11 @@ RSpec.describe DiscourseShadowban::BansController do
     get "/admin/users/#{user.id}.json"
     expect(response.parsed_body["can_shadowban"]).to eq(true)
     expect(response.parsed_body["shadowban"]["reason"]).to eq("Being rude")
+    expect(response.parsed_body["shadowban_count"]).to eq(1)
 
     sign_in(moderator)
     get "/admin/users/#{user.id}.json"
     expect(response.parsed_body["can_shadowban"]).to eq(false)
-    expect(response.parsed_body).not_to have_key("shadowban")
+    expect(response.parsed_body.keys).not_to include("shadowban", "shadowban_count")
   end
 end

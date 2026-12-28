@@ -1,7 +1,31 @@
+import AdminUser from "discourse/admin/models/admin-user";
+import { popupAjaxError } from "discourse/lib/ajax-error";
 import { withPluginApi } from "discourse/lib/plugin-api";
 import { i18n } from "discourse-i18n";
 import ShadowbanUserModal from "../components/modal/shadowban-user.gjs";
 import ShadowbanControls from "../components/shadowban-controls.gjs";
+
+async function showModal(container, post) {
+  let user;
+  try {
+    user = await AdminUser.find(post.user_id);
+  } catch (error) {
+    popupAjaxError(error);
+    return;
+  }
+
+  container.lookup("service:modal").show(ShadowbanUserModal, {
+    model: {
+      user,
+      onSuccess: () =>
+        container.lookup("service:toasts").success({
+          data: {
+            message: i18n("shadowban.started", { username: user.username }),
+          },
+        }),
+    },
+  });
+}
 
 export default {
   name: "shadowban",
@@ -23,21 +47,7 @@ export default {
           icon: "user-secret",
           label: "shadowban.shadowban_user",
           className: "shadowban-user",
-          action: () =>
-            container.lookup("service:modal").show(ShadowbanUserModal, {
-              model: {
-                userId: post.user_id,
-                username: post.username,
-                onSuccess: () =>
-                  container.lookup("service:toasts").success({
-                    data: {
-                      message: i18n("shadowban.started", {
-                        username: post.username,
-                      }),
-                    },
-                  }),
-              },
-            }),
+          action: () => showModal(container, post),
         };
       });
     });

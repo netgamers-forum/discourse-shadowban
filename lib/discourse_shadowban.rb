@@ -16,7 +16,13 @@ module ::DiscourseShadowban
   # What staff see on the user's admin page
   def self.ban_info(user)
     ban = Ban.active.includes(:created_by).find_by(user_id: user.id)
-    ban && { ends_at: ban.ends_at, reason: ban.reason, created_by: ban.created_by&.username }
+    return if ban.blank?
+
+    {
+      ends_at: ban.ends_at,
+      reason: ban.reason,
+      created_by: BasicUserSerializer.new(ban.created_by, root: false).as_json,
+    }
   end
 
   # Nil if users don't get a message

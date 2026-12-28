@@ -29,8 +29,9 @@ Staff cannot be shadowbanned. Starting and lifting a shadowban is recorded in th
 
 ## Shadowbanning somebody
 
-Use "Shadowban user" in the wrench menu of one of their posts, or on their admin page (Admin → Users). Pick an
-end date and give a reason. The admin page also shows the current shadowban, and lets you lift it early.
+Use "Shadowban" next to "Suspend" and "Silence" on the user's admin page (Admin → Users), or "Shadowban user" in
+the wrench menu of one of their posts. Pick an end date and give a reason. The admin page also shows the current
+shadowban, and lets you lift it early.
 
 ### Telling them afterwards
 
